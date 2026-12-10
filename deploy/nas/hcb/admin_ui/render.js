@@ -786,14 +786,133 @@ const HcbRender = (function () {
   }
 
   // ---------------------------------------------------------------- 策略 / 时间窗（App）
-  /** 工具策略与时间窗的只读展示 + 内联 JSON 编辑表单（`caps.policies` 才渲染）。 */
+  function deviceTz() {
+    try {
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      return zone || "Asia/Shanghai";
+    } catch (e) { return "Asia/Shanghai"; }
+  }
+
+  function tzChoices(current) {
+    const list = HcbData.win.TZ.slice();
+    if (current && list.indexOf(current) < 0) list.push(current);
+    return list.map((zone) => `<option value="${esc(zone)}"${zone === current ? " selected" : ""}>${esc(zone)}</option>`).join("");
+  }
+
+  /** 窗口时区的“现在”与星期；时区不合法返回 null。 */
+  function localClock(zone) {
+    return HcbData.win.clock(zone);
+  }
+
+  function winBars(draft, readonly) {
+    const clock = localClock(draft.tz);
+    const days = draft.days || {};
+    const hasAny = HcbData.win.DAYS.some((day) => (days[day] || []).length > 0);
+    return HcbData.win.DAYS.map((day) => {
+      const rows = hasAny ? (days[day] || []) : [{ from: "00:00", to: "24:00" }];
+      const bars = rows.map((row, index) => {
+        const from = HcbData.win.minutes(row.from);
+        const to = HcbData.win.minutes(row.to);
+        const width = to === null || from === null ? 0 : (to - from) / 14.4;
+        const handles = readonly || !hasAny ? "" : '<span class="e" data-win-edge="from"></span><span class="e" data-win-edge="to"></span>';
+        return `<span class="wb${hasAny ? "" : " all"}" data-win-band data-day="${day}" data-index="${index}" style="left:${(from || 0) / 14.4}%;width:${width}%" title="${esc(`${row.from}–${row.to}`)}">${handles}</span>`;
+      }).join("");
+      const now = clock && clock.day === day ? `<span class="now" style="left:${clock.minutes / 14.4}%"></span>` : "";
+      const cls = `wtl-row${clock && clock.day === day ? " today" : ""}`;
+      const inner = `<span>${esc(HcbData.win.DAY_LABELS[day])}</span><span class="tr" data-win-track="${day}">${bars}${now}</span>`;
+      if (readonly) return `<span class="${cls}">${inner}</span>`;
+      return `<a href="#win-day-${day}" data-win-jump="${day}" draggable="false" class="${cls}">${inner}</a>`;
+    }).join("");
+  }
+
+  function winTimeline(draft, readonly) {
+    return `<div class="wtl${readonly ? " ro" : ""}" data-win-timeline>${winBars(draft, readonly)}<span></span><div class="ax"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div>`;
+  }
+
+  function winRows(draft) {
+    const days = draft.days || {};
+    return HcbData.win.DAYS.map((day) => {
+      const rows = (days[day] || []).map((row) => `<div class="wrow" data-win-row>
+        <input class="inp" data-win-from type="text" inputmode="numeric" maxlength="5" placeholder="HH:MM" aria-label="${esc(HcbData.win.DAY_LABELS[day] + " 开始")}" value="${esc(row.from)}">
+        <span aria-hidden="true">–</span>
+        <input class="inp" data-win-to type="text" inputmode="numeric" maxlength="5" placeholder="HH:MM" aria-label="${esc(HcbData.win.DAY_LABELS[day] + " 结束")}" value="${esc(row.to)}">
+        <button class="ibtn" type="button" data-win-remove aria-label="移除${esc(HcbData.win.DAY_LABELS[day])}的时段">${ic("x")}</button>
+      </div>`).join("");
+      return `<div class="wday" data-win-day="${day}" id="win-day-${day}">
+        <b>${esc(HcbData.win.DAY_LABELS[day])}</b>
+        <div class="wrows" data-win-rows>${rows}</div>
+        <button class="btn ghost sm" type="button" data-win-add="${day}">${ic("plus")}添加时段</button>
+      </div>`;
+    }).join("");
+  }
+
+  function winJson(draft) {
+    const built = HcbData.win.build(draft);
+    return built.ok && built.value ? JSON.stringify(built.value, null, 2) : "";
+  }
+
+  function windowEditor(draft, formId) {
+    if (draft.error || draft.unrepresentable) {
+      return `<div class="dsec" data-win-repair><h3>时间窗（无法可视化）</h3>
+        <p class="help warn">${esc(draft.error || "该窗口无法用按天时段表示")}</p>
+        <textarea class="inp" data-win-raw rows="4" spellcheck="false">${esc(draft.raw === null || draft.raw === undefined ? "" : draft.raw)}</textarea>
+        <p class="help">清空文本框 = 不限时；或修正 JSON 后保存。</p></div>`;
+    }
+    const on = String(draft.raw === null || draft.raw === undefined ? "" : draft.raw).trim() !== "";
+    const notes = [];
+    if (draft.converted) notes.push("旧版单段窗口；保存后会写成按天时段。");
+    if (draft.tzFallback) notes.push("当前窗口没有时区，已用设备时区；保存后会写入。");
+    return `<div class="dsec" data-window-editor data-win-on="${on ? "1" : "0"}">
+      <h3>时间窗（分时授权）</h3>
+      <div class="seg" data-win-mode>
+        <button type="button" data-win-set-mode="off" class="${on ? "" : "on"}" aria-pressed="${on ? "false" : "true"}">不限时</button>
+        <button type="button" data-win-set-mode="on" class="${on ? "on" : ""}" aria-pressed="${on ? "true" : "false"}">分时</button>
+      </div>
+      <div data-win-body${on ? "" : " hidden"}>
+        ${notes.length ? `<p class="help warn" data-win-converted>${esc(notes.join(" "))}</p>` : ""}
+        <div class="fld" style="margin-top:12px"><label for="win-tz-${esc(formId)}">时区</label>
+          <select class="sel" id="win-tz-${esc(formId)}" data-win-tz>${tzChoices(draft.tz)}</select>
+          <span class="help">画布与手填都按这个时区解释。</span></div>
+        <p class="help" data-win-summary style="margin-top:8px">${esc(HcbData.win.summary(draft))}</p>
+        <div class="win-tl-wrap">
+          ${winTimeline(draft, false)}
+          <p class="help">在空白处拖动创建时段；拖两端调整；点色条编辑。整周留空 = 每天全天；一旦有时段，没列出的日子关闭。</p>
+        </div>
+        <div class="win-quick">
+          <input class="inp" data-win-quick-from type="text" inputmode="numeric" maxlength="5" value="09:00" aria-label="快捷开始">
+          <span aria-hidden="true">–</span>
+          <input class="inp" data-win-quick-to type="text" inputmode="numeric" maxlength="5" value="18:00" aria-label="快捷结束">
+          <button class="btn ghost sm" type="button" data-win-quick="workdays">工作日</button>
+          <button class="btn ghost sm" type="button" data-win-quick="weekend">周末</button>
+          <button class="btn ghost sm" type="button" data-win-quick="every">每天</button>
+        </div>
+        <div class="wday-list">${winRows(draft)}</div>
+        <p class="help warn" data-win-error hidden></p>
+        <details class="win-dates"${draft.from || draft.until ? " open" : ""}><summary>日期限制（可选）</summary>
+          <div class="grid2" style="margin-top:8px">
+            <div class="fld"><label>开始</label><input class="inp" data-win-bound="from" type="text" value="${esc(draft.from || "")}" placeholder="YYYY-MM-DD 或 2026-11-01T00:00:00+08:00"></div>
+            <div class="fld"><label>截止</label><input class="inp" data-win-bound="until" type="text" value="${esc(draft.until || "")}" placeholder="YYYY-MM-DD 或 2026-11-30T00:00:00+08:00"></div>
+          </div>
+          <p class="help">日期按窗口时区、含端点；瞬时含偏移、until 不含端点；两种不能混用。</p>
+        </details>
+        <details class="win-json"><summary>JSON</summary><pre data-win-json>${esc(winJson(draft))}</pre></details>
+      </div>
+    </div>`;
+  }
+
+  /** 工具策略与时间窗的只读展示 + 可视化编辑器（`caps.policies` 才渲染）。 */
   function policySection(kind, id, item) {
     const formId = kind === "token" ? "token-policy" : "oauth-policy";
+    const draft = HcbData.win.draft(item.window, deviceTz());
+    const none = HcbData.win.parse(item.window).kind === "none";
+    const valid = !draft.error && !draft.unrepresentable;
+    const summary = none ? "不限（null）" : valid ? HcbData.win.summary(draft) : "无法解析";
     return `<div class="dsec"><h3>工具策略与时间窗</h3>
     <div class="kv">
       <div class="k">工具策略</div><div>${jsonCell(item.policy)}</div>
-      <div class="k">时间窗</div><div>${jsonCell(item.window)}</div>
+      <div class="k">时间窗</div><div>${esc(summary)}</div>
     </div>
+    ${valid && !none ? `<div class="win-ro">${winTimeline(draft, true)}</div>` : ""}
     <div style="margin-top:12px"><button class="btn sm" type="button" data-act="policy-edit" data-form-id="${esc(formId)}">${ic("edit")}编辑</button></div>
     <form id="${esc(formId)}" data-form="${esc(formId)}" data-id="${esc(id)}" hidden>
       <div class="fld" style="margin-top:12px">
@@ -801,11 +920,7 @@ const HcbRender = (function () {
         ${textarea("policy", item.policy, '留空 = 不限；[] = 全禁；["hc_status"] = 白名单', 3)}
         <span class="help">只接受 null 或数组；留空等于 null（不限）。</span>
       </div>
-      <div class="fld" style="margin-top:12px">
-        <label>时间窗（JSON）</label>
-        ${textarea("window", item.window, '留空 = 不限；{"days":[1,2,3,4,5],"start":"08:00","end":"23:00"}', 3)}
-        <span class="help">只接受 null 或对象；留空等于 null（不限时）。</span>
-      </div>
+      ${windowEditor(draft, formId)}
       <div class="help warn" data-form-err style="margin-top:8px;display:none"></div>
       <div style="display:flex;gap:8px;margin-top:12px">
         <button class="btn primary" type="submit">保存</button>

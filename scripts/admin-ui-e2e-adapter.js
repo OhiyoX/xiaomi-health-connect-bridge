@@ -27,7 +27,7 @@
       { id: "ses_b1", userId: "2", device: "Firefox · Linux", ip: "10.0.0.8", loc: "内网", createdAt: now - 3 * 24 * 60 * minute, lastSeen: now - 3 * 24 * 60 * minute, current: false },
     ],
     tokens: [
-      { id: "tok_01", name: "MCP Claude Desktop", prefix: "hch_live_8f2a…", scopes: ["health.read"], status: "active", userId: "1", createdAt: now - 40 * 24 * 60 * minute, lastUsed: now - 15 * minute, expires: null, policy: null, window: null },
+      { id: "tok_01", name: "MCP Claude Desktop", prefix: "hch_live_8f2a…", scopes: ["health.read"], status: "active", userId: "1", createdAt: now - 40 * 24 * 60 * minute, lastUsed: now - 15 * minute, expires: null, policy: null, window: '{"days":[1],"start":"08:07","end":"09:00"}' },
     ],
     oauth: [
       { id: "hc-bridge", name: "HC Bridge", clientId: "hc-bridge", kind: "confidential", redirects: ["https://health.example.com/oauth/callback"], status: "active", createdAt: now - 300 * 24 * 60 * minute, lastAuth: now - 5 * minute, policy: null, window: null },

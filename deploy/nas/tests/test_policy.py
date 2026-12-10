@@ -392,10 +392,27 @@ class WindowBasicsTests(unittest.TestCase):
             window, ts_at("2026-11-01T23:59:59")))
         self.assertTrue(policy.window_allow(
             window, ts_at("2026-11-02T00:00:00")))
-        self.assertTrue(policy.window_allow(
+        # 瞬时 until 不含端点（与 Kotlin 一致）
+        self.assertFalse(policy.window_allow(
             window, ts_at("2026-11-03T00:00:00")))
         self.assertFalse(policy.window_allow(
             window, ts_at("2026-11-03T00:00:01")))
+
+    def test_date_until_includes_whole_day(self):
+        window = {
+            "tz": "Asia/Shanghai",
+            "from": "2026-11-02",
+            "until": "2026-11-03",
+        }
+        self.assertTrue(policy.window_allow(
+            window, ts_at("2026-11-03T23:59:00")))
+        self.assertFalse(policy.window_allow(
+            window, ts_at("2026-11-04T00:00:00")))
+
+    def test_mixed_bound_kinds_are_invalid(self):
+        value = {"tz": "UTC", "from": "2026-11-01", "until": "2026-11-03T00:00:00Z"}
+        self.assertIsNone(policy.window_description(value))
+        self.assertFalse(policy.window_allow(value, NOW))
 
     def test_start_and_end_equal_is_all_day(self):
         window = {"tz": "UTC", "days": [1], "start": "00:00", "end": "00:00"}
@@ -403,6 +420,63 @@ class WindowBasicsTests(unittest.TestCase):
         tuesday = int(datetime(2026, 11, 3, 12, tzinfo=timezone.utc).timestamp())
         self.assertTrue(policy.window_allow(window, monday))
         self.assertFalse(policy.window_allow(window, tuesday))
+
+    def test_weekly_multiple_intervals(self):
+        window = {"tz": "Asia/Shanghai", "weekly": {
+            "mon": [["09:00", "12:00"], ["14:00", "18:00"]],
+            "sat": [["10:00", "15:00"]],
+        }}
+        for local, expected in [
+            ("2026-11-02T09:00:00", True),
+            ("2026-11-02T12:00:00", False),
+            ("2026-11-02T14:00:00", True),
+            ("2026-11-02T18:00:00", False),
+            ("2026-11-03T10:00:00", False),
+            ("2026-11-07T10:00:00", True),
+        ]:
+            self.assertEqual(policy.window_allow(window, ts_at(local)), expected, local)
+
+    def test_weekly_empty_is_all_day(self):
+        window = {"tz": "UTC", "weekly": {}}
+        self.assertTrue(policy.window_allow(window, ts_at("2026-11-03T00:00:00")))
+        self.assertTrue(policy.window_allow(window, ts_at("2026-11-03T23:59:00")))
+
+    def test_weekly_conflicts_and_bad_shapes_deny(self):
+        bad = [
+            {"weekly": {}},
+            {"tz": "UTC", "weekly": {}, "start": "09:00", "end": "10:00"},
+            {"tz": "UTC", "weekly": {"mon": [["22:00", "06:00"]]}},
+            {"tz": "UTC", "weekly": {"mon": [["09:00", "12:00"], ["11:00", "13:00"]]}},
+            {"tz": "UTC", "weekly": {"mon": [["09:00", "12:00"], ["09:00", "12:00"]]}},
+            {"tz": "UTC", "weekly": {"monday": [["09:00", "12:00"]]}},
+            {"tz": "UTC", "weekly": {"mon": [["09:00", "09:00"]]}},
+            {"tz": "UTC", "unknown": 1},
+        ]
+        for value in bad:
+            self.assertFalse(policy.window_allow(value, NOW), value)
+            self.assertIsNone(policy.window_description(value), value)
+
+    def test_weekly_allows_adjacent(self):
+        window = {"tz": "UTC", "weekly": {"mon": [["09:00", "12:00"], ["12:00", "14:00"]]}}
+        self.assertTrue(policy.window_allow(window, ts_at("2026-11-02T10:00:00", "UTC")))
+        self.assertTrue(policy.window_allow(window, ts_at("2026-11-02T13:00:00", "UTC")))
+        self.assertFalse(policy.window_allow(window, ts_at("2026-11-02T14:00:00", "UTC")))
+
+    def test_weekly_description(self):
+        window = {"tz": "Asia/Shanghai", "weekly": {
+            "mon": [["09:00", "12:00"], ["14:00", "18:00"]],
+            "sat": [["10:00", "15:00"]],
+        }}
+        text = policy.window_description(window)
+        self.assertIn("mon 09:00-12:00,14:00-18:00", text)
+        self.assertIn("sat 10:00-15:00", text)
+
+    def test_weekly_uses_window_timezone_across_dst(self):
+        window = {"tz": "America/New_York", "weekly": {"sun": [["01:30", "02:30"]]}}
+        self.assertTrue(policy.window_allow(
+            window, ts_at("2026-03-08T01:30:00", "America/New_York")))
+        self.assertFalse(policy.window_allow(
+            window, ts_at("2026-03-08T03:00:00", "America/New_York")))
 
 
 class MalformedWindowTests(unittest.TestCase):

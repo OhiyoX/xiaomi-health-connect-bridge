@@ -23,7 +23,7 @@ from __future__ import annotations
 import enum
 import json
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Iterable, Mapping
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -198,7 +198,7 @@ def _timezone(name: object) -> ZoneInfo | None:
         return None
 
 
-def _minutes(value: object) -> int | None:
+def _minutes(value: object, allow24: bool = False) -> int | None:
     if not isinstance(value, str):
         return None
     parts = value.split(":")
@@ -207,6 +207,8 @@ def _minutes(value: object) -> int | None:
     if not (parts[0].isdigit() and parts[1].isdigit()):
         return None
     hour, minute = int(parts[0]), int(parts[1])
+    if hour == 24 and allow24 and minute == 0:
+        return 24 * 60
     if not (0 <= hour <= 23 and 0 <= minute <= 59):
         return None
     return hour * 60 + minute
@@ -226,12 +228,28 @@ def _timestamp(value: object) -> int | None:
     return None
 
 
-def _datetime_bound(value: object, tz: ZoneInfo) -> int | None:
+def _bound(
+    value: object, tz: ZoneInfo, *, until: bool = False
+) -> tuple[int, bool, date | None] | None:
+    """``from``/``until`` → ``(epoch, is_date, 原日期)``。
+
+    日期型 ``until`` 统一成"次日 00:00"（内部不含端点）；瞬时原样比较。
+    """
     if value is None:
         return None
     if not isinstance(value, str) or not value.strip():
         return None
     text = value.strip()
+    if "T" not in text:
+        try:
+            day = date.fromisoformat(text)
+        except ValueError:
+            return None
+        original = day
+        if until:
+            day = day + timedelta(days=1)
+        at = datetime(day.year, day.month, day.day, tzinfo=tz)
+        return int(at.timestamp()), True, original
     if text.endswith("Z"):
         text = text[:-1] + "+00:00"
     try:
@@ -240,7 +258,12 @@ def _datetime_bound(value: object, tz: ZoneInfo) -> int | None:
         return None
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=tz)
-    return int(parsed.timestamp())
+    return int(parsed.timestamp()), False, None
+
+
+WINDOW_KEYS = frozenset({"tz", "days", "start", "end", "from", "until", "weekly"})
+WEEK_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+MAX_WEEKLY_INTERVALS = 64
 
 
 def _window(value: object) -> tuple[dict[str, Any] | None, bool]:
@@ -250,57 +273,112 @@ def _window(value: object) -> tuple[dict[str, Any] | None, bool]:
         return None, False
     if parsed is None:
         return None, True
+    # 未知键必须拒绝："day" 拼错若被忽略就等于放宽成“每天”。
+    if set(parsed) - WINDOW_KEYS:
+        return None, False
     tz = _timezone(parsed.get("tz"))
     if tz is None:
         return None, False
 
-    days_raw = parsed.get("days")
     days: set[int] | None = None
-    if days_raw is not None:
-        if not isinstance(days_raw, list) or not days_raw:
-            return None, False
-        days = set()
-        for day in days_raw:
-            if isinstance(day, bool) or not isinstance(day, int) or not 1 <= day <= 7:
-                return None, False
-            days.add(day)
-
-    start_raw, end_raw = parsed.get("start"), parsed.get("end")
     start = end = None
-    if start_raw is not None or end_raw is not None:
-        start, end = _minutes(start_raw), _minutes(end_raw)
-        if start is None or end is None:
+    weekly: dict[str, list[tuple[int, int]]] | None = None
+
+    if "weekly" in parsed:
+        if any(key in parsed for key in ("days", "start", "end")):
             return None, False
-        # 只有 00:00–00:00 可表示“全天”；其它相同起止时间是歧义窗口，拒绝。
-        if start == end and start != 0:
+        raw_weekly = parsed.get("weekly")
+        if not isinstance(raw_weekly, dict):
             return None, False
+        weekly = {}
+        total = 0
+        for key, intervals in raw_weekly.items():
+            if key not in WEEK_DAYS or not isinstance(intervals, list):
+                return None, False
+            total += len(intervals)
+            if total > MAX_WEEKLY_INTERVALS:
+                return None, False
+            spans: list[tuple[int, int]] = []
+            for interval in intervals:
+                if not isinstance(interval, list) or len(interval) != 2:
+                    return None, False
+                first = _minutes(interval[0])
+                second = _minutes(interval[1], allow24=True)
+                # 不跨午夜、不允许零长度；重叠/重复按排序后的相邻段判断。
+                if first is None or second is None or first >= second:
+                    return None, False
+                spans.append((first, second))
+            spans.sort()
+            for previous, following in zip(spans, spans[1:]):
+                if previous[1] > following[0]:
+                    return None, False
+            if spans:
+                weekly[key] = spans
+    else:
+        days_raw = parsed.get("days")
+        if days_raw is not None:
+            if not isinstance(days_raw, list) or not days_raw:
+                return None, False
+            days = set()
+            for day in days_raw:
+                if isinstance(day, bool) or not isinstance(day, int) or not 1 <= day <= 7:
+                    return None, False
+                days.add(day)
+
+        start_raw, end_raw = parsed.get("start"), parsed.get("end")
+        if start_raw is not None or end_raw is not None:
+            start, end = _minutes(start_raw), _minutes(end_raw)
+            if start is None or end is None:
+                return None, False
+            # 只有 00:00–00:00 可表示“全天”；其它相同起止时间是歧义窗口，拒绝。
+            if start == end and start != 0:
+                return None, False
 
     from_raw, until_raw = parsed.get("from"), parsed.get("until")
-    from_ts = _datetime_bound(from_raw, tz)
-    until_ts = _datetime_bound(until_raw, tz)
-    if from_raw is not None and from_ts is None:
+    from_info = _bound(from_raw, tz)
+    until_info = _bound(until_raw, tz, until=True)
+    if from_raw is not None and from_info is None:
         return None, False
-    if until_raw is not None and until_ts is None:
+    if until_raw is not None and until_info is None:
         return None, False
+    if from_info is not None and until_info is not None:
+        if from_info[1] != until_info[1]:
+            return None, False
+        if from_info[1]:
+            if from_info[2] > until_info[2]:
+                return None, False
+        elif from_info[0] >= until_info[0]:
+            return None, False
 
     return {
         "tz": tz,
+        "weekly": weekly,
         "days": days,
         "start": start,
         "end": end,
-        "from": from_ts,
-        "until": until_ts,
+        "from": from_info[0] if from_info else None,
+        "until": until_info[0] if until_info else None,
+        "from_label": from_raw.strip() if isinstance(from_raw, str) else None,
+        "until_label": until_raw.strip() if isinstance(until_raw, str) else None,
     }, True
 
 
 def _in_window(window: Mapping[str, Any], now: int) -> bool:
     if window.get("from") is not None and now < window["from"]:
         return False
-    if window.get("until") is not None and now > window["until"]:
+    if window.get("until") is not None and now >= window["until"]:
         return False
 
     local = datetime.fromtimestamp(now, tz=window["tz"])
     minutes = local.hour * 60 + local.minute
+
+    weekly = window.get("weekly")
+    if weekly is not None:
+        if not weekly:
+            return True  # 空网格 = 每天全天
+        day = WEEK_DAYS[local.isoweekday() - 1]
+        return any(start <= minutes < end for start, end in weekly.get(day, ()))
+
     start, end = window.get("start"), window.get("end")
     days = window.get("days")
 
@@ -328,20 +406,35 @@ def window_description(window: object) -> str | None:
     if not valid or normalized is None:
         return None
     parts: list[str] = []
-    start, end = normalized.get("start"), normalized.get("end")
-    if start is not None and end is not None:
-        parts.append(f"{start // 60:02d}:{start % 60:02d}-"
-                     f"{end // 60:02d}:{end % 60:02d}")
-    days = normalized.get("days")
-    if days:
-        parts.append("days " + ",".join(str(day) for day in sorted(days)))
+    weekly = normalized.get("weekly")
+    if weekly is not None:
+        for day in WEEK_DAYS:
+            spans = weekly.get(day)
+            if not spans:
+                continue
+            text = ",".join(
+                f"{first // 60:02d}:{first % 60:02d}-"
+                f"{second // 60:02d}:{second % 60:02d}"
+                for first, second in spans
+            )
+            parts.append(f"{day} {text}")
+    else:
+        start, end = normalized.get("start"), normalized.get("end")
+        if start is not None and end is not None:
+            parts.append(f"{start // 60:02d}:{start % 60:02d}-"
+                         f"{end // 60:02d}:{end % 60:02d}")
+        days = normalized.get("days")
+        if days:
+            parts.append("days " + ",".join(str(day) for day in sorted(days)))
     from_ts, until_ts = normalized.get("from"), normalized.get("until")
     if from_ts is not None:
-        parts.append("from " + datetime.fromtimestamp(
-            from_ts, tz=normalized["tz"]).isoformat())
+        label = normalized.get("from_label") or datetime.fromtimestamp(
+            from_ts, tz=normalized["tz"]).isoformat()
+        parts.append("from " + label)
     if until_ts is not None:
-        parts.append("until " + datetime.fromtimestamp(
-            until_ts, tz=normalized["tz"]).isoformat())
+        label = normalized.get("until_label") or datetime.fromtimestamp(
+            until_ts, tz=normalized["tz"]).isoformat()
+        parts.append("until " + label)
     parts.append(str(normalized["tz"]))
     return " ".join(parts)
 

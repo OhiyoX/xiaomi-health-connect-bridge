@@ -116,6 +116,7 @@ const HcbApp = (function () {
     el.innerHTML = `<header class="bar"><h1>${esc(data.title)}</h1><span class="grow"></span><button class="ibtn" data-act="close-drawer" aria-label="关闭">${ic("x")}</button></header><div class="dbody scroll">${data.body}</div>${data.foot ? `<div class="dfoot">${data.foot}</div>` : ""}`;
     el.classList.add("on");
     $("#dscrim").classList.add("on");
+    initWindowEditor(el);
   }
 
   function closeDrawer(silent) {
@@ -749,6 +750,356 @@ const HcbApp = (function () {
     }
   }
 
+  // ---------------------------------------------------------------- 分时授权编辑器
+  /** 一行手填：data-win-from / data-win-to，和画布上的色条一一对应。 */
+  function winRowHtml(day, from, to) {
+    const label = HcbData.win.DAY_LABELS[day];
+    return `<div class="wrow" data-win-row>
+      <input class="inp" data-win-from type="text" inputmode="numeric" maxlength="5" placeholder="HH:MM" aria-label="${esc(label + " 开始")}" value="${esc(from || "")}">
+      <span aria-hidden="true">–</span>
+      <input class="inp" data-win-to type="text" inputmode="numeric" maxlength="5" placeholder="HH:MM" aria-label="${esc(label + " 结束")}" value="${esc(to || "")}">
+      <button class="ibtn" type="button" data-win-remove aria-label="移除${esc(label)}的时段">${ic("x")}</button>
+    </div>`;
+  }
+
+  function readWinDraft(ed) {
+    const days = HcbData.win.emptyDays();
+    for (const group of $$("[data-win-day]", ed)) {
+      const day = group.dataset.winDay;
+      const rows = [];
+      for (const row of $$("[data-win-row]", group)) {
+        const from = row.querySelector("[data-win-from]").value.trim();
+        const to = row.querySelector("[data-win-to]").value.trim();
+        if (from || to) rows.push({ from, to });
+      }
+      days[day] = rows;
+    }
+    return {
+      tz: $("[data-win-tz]", ed).value,
+      days,
+      from: $('[data-win-bound="from"]', ed).value.trim(),
+      until: $('[data-win-bound="until"]', ed).value.trim(),
+    };
+  }
+
+  function showWinError(ed, message) {
+    const error = $("[data-win-error]", ed);
+    if (!error) return;
+    error.textContent = message || "";
+    error.hidden = !message;
+  }
+
+  function hideWinError(ed) {
+    showWinError(ed, "");
+  }
+
+  function rowSpan(row) {
+    const from = HcbData.win.time(row.querySelector("[data-win-from]").value, false);
+    const to = HcbData.win.time(row.querySelector("[data-win-to]").value, true);
+    if (!from || !to) return null;
+    return { from: HcbData.win.minutes(from), to: HcbData.win.minutes(to) };
+  }
+
+  function overlaps(ed, day, from, to, exceptIndex) {
+    const rows = $$(`[data-win-day="${day}"] [data-win-row]`, ed);
+    return rows.some((row, index) => {
+      if (index === exceptIndex) return false;
+      const span = rowSpan(row);
+      return span !== null && from < span.to && to > span.from;
+    });
+  }
+
+  /** 重画色条：以 DOM 行为准（包括正在输入的不完整行）；空周显示全天。 */
+  function drawWinBands(ed, draft) {
+    const clock = HcbData.win.clock(draft.tz);
+    const hasAny = HcbData.win.DAYS.some((day) => (draft.days[day] || []).length > 0);
+    for (const track of $$("[data-win-track]", ed)) {
+      const day = track.dataset.winTrack;
+      const domRows = $$(`[data-win-day="${day}"] [data-win-row]`, ed);
+      const bars = [];
+      if (hasAny) {
+        domRows.forEach((row, index) => {
+          const span = rowSpan(row);
+          if (!span) return;
+          const from = span.from;
+          const to = span.to;
+          bars.push(`<span class="wb" data-win-band data-day="${day}" data-index="${index}" style="left:${from / 14.4}%;width:${(to - from) / 14.4}%" title="${esc(HcbData.win.hhmm(from) + "–" + HcbData.win.hhmm(to))}"><span class="e" data-win-edge="from"></span><span class="e" data-win-edge="to"></span></span>`);
+        });
+      } else {
+        bars.push(`<span class="wb all" data-win-band data-day="${day}" data-index="-1" style="left:0%;width:100%" title="全天"></span>`);
+      }
+      const now = clock && clock.day === day ? `<span class="now" style="left:${clock.minutes / 14.4}%"></span>` : "";
+      track.innerHTML = bars.join("") + now;
+    }
+  }
+
+  function syncWindowEditor(ed) {
+    const draft = readWinDraft(ed);
+    drawWinBands(ed, draft);
+    const summary = $("[data-win-summary]", ed);
+    if (summary) summary.textContent = HcbData.win.summary(draft);
+    const built = HcbData.win.build(draft);
+    const json = $("[data-win-json]", ed);
+    if (json) json.textContent = built.ok && built.value ? JSON.stringify(built.value, null, 2) : "";
+    const body = $("[data-win-body]", ed);
+    if (body) body.hidden = ed.dataset.winOn !== "1";
+  }
+
+  function focusDay(ed, day, index) {
+    const group = ed.querySelector(`[data-win-day="${day}"]`);
+    if (!group) return;
+    const rows = $$("[data-win-row]", group);
+    const row = Number.isInteger(index) && index >= 0 ? rows[index] : null;
+    if (row) {
+      row.scrollIntoView({ block: "nearest" });
+      row.querySelector("[data-win-from]").focus();
+      return;
+    }
+    const add = group.querySelector("[data-win-add]");
+    if (add) add.focus();
+  }
+
+  function addWinRow(ed, day, from, to, focus) {
+    const rows = ed.querySelector(`[data-win-day="${day}"] [data-win-rows]`);
+    if (!rows) return null;
+    rows.insertAdjacentHTML("beforeend", winRowHtml(day, from, to));
+    const row = rows.lastElementChild;
+    if (focus) row.querySelector("[data-win-from]").focus();
+    syncWindowEditor(ed);
+    return row;
+  }
+
+  function handleQuick(ed, kind) {
+    const from = HcbData.win.time($("[data-win-quick-from]", ed).value, false);
+    const to = HcbData.win.time($("[data-win-quick-to]", ed).value, true);
+    if (!from || !to || HcbData.win.minutes(to) <= HcbData.win.minutes(from)) {
+      showWinError(ed, "请输入有效的起止时间，结束须晚于开始");
+      return;
+    }
+    const fromMin = HcbData.win.minutes(from);
+    const toMin = HcbData.win.minutes(to);
+    const targets = HcbData.win.DAYS.filter((day) => kind === "every" || (kind === "weekend" ? day === "sat" || day === "sun" : day !== "sat" && day !== "sun"));
+    let firstDay = null;
+    for (const day of targets) {
+      if (overlaps(ed, day, fromMin, toMin, -1)) continue;
+      addWinRow(ed, day, from, to, false);
+      if (!firstDay) firstDay = day;
+    }
+    if (!firstDay) {
+      showWinError(ed, "这些日子与已有时段重叠，未添加");
+      return;
+    }
+    hideWinError(ed);
+    syncWindowEditor(ed);
+    const rows = $$(`[data-win-day="${firstDay}"] [data-win-row]`, ed);
+    const last = rows[rows.length - 1];
+    if (last) last.querySelector("[data-win-from]").focus();
+  }
+
+  function resizeWinEdge(ed, resize, value) {
+    const rows = $$(`[data-win-day="${resize.day}"] [data-win-row]`, ed);
+    const row = rows[resize.index];
+    if (!row) return;
+    const start = row.querySelector("[data-win-from]");
+    const end = row.querySelector("[data-win-to]");
+    const currentFrom = HcbData.win.minutes(HcbData.win.time(start.value, false));
+    const currentTo = HcbData.win.minutes(HcbData.win.time(end.value, true));
+    if (currentFrom === null || currentTo === null) return;
+    const others = rows.map((other, index) => (index === resize.index ? null : rowSpan(other))).filter(Boolean);
+    if (resize.edge === "from") {
+      const floor = Math.max(0, ...others.filter((span) => span.to <= currentTo).map((span) => span.to));
+      start.value = HcbData.win.hhmm(Math.min(Math.max(value, floor), currentTo - 15));
+    } else {
+      const ceiling = Math.min(1440, ...others.filter((span) => span.from >= currentFrom).map((span) => span.from));
+      end.value = HcbData.win.hhmm(Math.max(Math.min(value, ceiling), currentFrom + 15));
+    }
+    syncWindowEditor(ed);
+  }
+
+  function bindWinTrack(track, ed) {
+    let drag = null;
+    let resize = null;
+    const timeAt = (event) => {
+      const box = track.getBoundingClientRect();
+      return Math.max(0, Math.min(1440, Math.round(((event.clientX - box.left) / box.width) * 96) * 15));
+    };
+    const swallow = () => {
+      ed.dataset.winSwallow = "1";
+      setTimeout(() => { delete ed.dataset.winSwallow; }, 350);
+    };
+    track.addEventListener("pointerdown", (event) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      const handle = event.target.closest("[data-win-edge]");
+      if (handle) {
+        const band = handle.closest("[data-win-band]");
+        if (!band) return;
+        if (event.pointerType !== "touch") event.preventDefault();
+        resize = { id: event.pointerId, edge: handle.dataset.winEdge, day: band.dataset.day, index: Number(band.dataset.index) };
+        try { track.setPointerCapture(event.pointerId); } catch (e) { /* 合成指针 */ }
+        return;
+      }
+      if (event.target.closest("[data-win-band]")) return;
+      if (event.pointerType !== "touch") event.preventDefault();
+      drag = { id: event.pointerId, start: timeAt(event) };
+      try { track.setPointerCapture(event.pointerId); } catch (e) { /* 合成指针 */ }
+    });
+    track.addEventListener("pointermove", (event) => {
+      if (resize && resize.id === event.pointerId) {
+        resizeWinEdge(ed, resize, timeAt(event));
+        return;
+      }
+      if (!drag || drag.id !== event.pointerId) return;
+      const a = drag.start;
+      const b = timeAt(event);
+      const from = Math.min(a, b);
+      const to = Math.max(a, b);
+      if (drag.preview) drag.preview.remove();
+      if (to > from) {
+        drag.preview = document.createElement("span");
+        drag.preview.className = "wb drawing";
+        drag.preview.style.left = `${from / 14.4}%`;
+        drag.preview.style.width = `${(to - from) / 14.4}%`;
+        drag.preview.textContent = `${HcbData.win.hhmm(from)}–${HcbData.win.hhmm(to)}`;
+        track.append(drag.preview);
+      }
+    });
+    const endDrag = (event) => {
+      if (resize && resize.id === event.pointerId) {
+        resize = null;
+        swallow();
+        return;
+      }
+      if (!drag || drag.id !== event.pointerId) return;
+      const a = drag.start;
+      const b = timeAt(event);
+      const from = Math.min(a, b);
+      const to = Math.max(a, b);
+      if (drag.preview) drag.preview.remove();
+      drag = null;
+      if (to - from < 15) {
+        focusDay(ed, track.dataset.winTrack);
+        return;
+      }
+      if (overlaps(ed, track.dataset.winTrack, from, to, -1)) {
+        showWinError(ed, "与已有时间段重叠");
+        swallow();
+        return;
+      }
+      hideWinError(ed);
+      addWinRow(ed, track.dataset.winTrack, HcbData.win.hhmm(from), HcbData.win.hhmm(to), true);
+      swallow();
+    };
+    track.addEventListener("pointerup", endDrag);
+    track.addEventListener("pointercancel", () => {
+      if (drag && drag.preview) drag.preview.remove();
+      drag = null;
+      resize = null;
+    });
+  }
+
+  function initWindowEditor(root) {
+    const ed = root.querySelector("[data-window-editor]");
+    if (!ed) return;
+    const setMode = (on) => {
+      ed.dataset.winOn = on ? "1" : "0";
+      const body = $("[data-win-body]", ed);
+      if (body) body.hidden = !on;
+      $$("[data-win-set-mode]", ed).forEach((button) => {
+        const active = (button.dataset.winSetMode === "on") === on;
+        button.classList.toggle("on", active);
+        button.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+      syncWindowEditor(ed);
+    };
+    $$("[data-win-set-mode]", ed).forEach((button) => {
+      button.addEventListener("click", () => setMode(button.dataset.winSetMode === "on"));
+    });
+    ed.addEventListener("click", (event) => {
+      if (ed.dataset.winSwallow === "1") { event.preventDefault(); return; }
+      const band = event.target.closest("[data-win-band]");
+      if (band && !event.target.closest("[data-win-edge]")) {
+        event.preventDefault();
+        focusDay(ed, band.dataset.day, Number(band.dataset.index));
+        return;
+      }
+      const jump = event.target.closest("[data-win-jump]");
+      if (jump) {
+        event.preventDefault();
+        focusDay(ed, jump.dataset.winJump);
+        return;
+      }
+      const add = event.target.closest("[data-win-add]");
+      if (add) {
+        addWinRow(ed, add.dataset.winAdd, "09:00", "18:00", true);
+        return;
+      }
+      const remove = event.target.closest("[data-win-remove]");
+      if (remove) {
+        const day = remove.closest("[data-win-day]").dataset.winDay;
+        const row = remove.closest("[data-win-row]");
+        if (row) row.remove();
+        syncWindowEditor(ed);
+        focusDay(ed, day);
+        return;
+      }
+      const quick = event.target.closest("[data-win-quick]");
+      if (quick) {
+        handleQuick(ed, quick.dataset.winQuick);
+        return;
+      }
+      const clear = event.target.closest("[data-win-clear]");
+      if (clear) {
+        const raw = $("[data-win-raw]", ed);
+        if (raw) raw.value = "";
+      }
+    });
+    ed.addEventListener("input", (event) => {
+      if (event.target.closest("[data-win-from],[data-win-to],[data-win-quick-from],[data-win-quick-to],[data-win-bound]")) {
+        hideWinError(ed);
+        syncWindowEditor(ed);
+      }
+    });
+    ed.addEventListener("change", (event) => {
+      const input = event.target;
+      if (input.matches("[data-win-from]")) input.value = HcbData.win.time(input.value, false) || input.value;
+      if (input.matches("[data-win-to]")) input.value = HcbData.win.time(input.value, true) || input.value;
+      if (input.matches("[data-win-quick-from]")) input.value = HcbData.win.time(input.value, false) || input.value;
+      if (input.matches("[data-win-quick-to]")) input.value = HcbData.win.time(input.value, true) || input.value;
+      if (input.matches("[data-win-tz],[data-win-bound]")) syncWindowEditor(ed);
+    });
+    for (const track of $$("[data-win-track]", ed)) bindWinTrack(track, ed);
+    syncWindowEditor(ed);
+  }
+
+  function parseRawWindow(text) {
+    const raw = String(text || "").trim();
+    if (!raw) return { ok: true, value: null };
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch (e) { return { ok: false, error: "不是合法 JSON" }; }
+    if (parsed === null) return { ok: true, value: null };
+    if (typeof parsed !== "object" || Array.isArray(parsed)) return { ok: false, error: "必须是对象或 null" };
+    return { ok: true, value: JSON.stringify(parsed) };
+  }
+
+  function windowFromForm(form) {
+    const repair = form.querySelector("[data-win-repair] [data-win-raw]");
+    if (repair) return parseRawWindow(repair.value);
+    const ed = form.querySelector("[data-window-editor]");
+    if (!ed) return parseJsonField(form, "window", "object");
+    if (ed.dataset.winOn !== "1") return { ok: true, value: null };
+    const built = HcbData.win.build(readWinDraft(ed));
+    if (!built.ok) return { ok: false, error: built.error, field: built.field };
+    return { ok: true, value: built.value === null ? null : JSON.stringify(built.value) };
+  }
+
+  function focusWindowField(form, field) {
+    const ed = form.querySelector("[data-window-editor]");
+    if (!ed || !field) return;
+    if (field === "tz") { $("[data-win-tz]", ed).focus(); return; }
+    if (field === "from" || field === "until") { $(`[data-win-bound="${field}"]`, ed).focus(); return; }
+    if (field.indexOf("day:") === 0) focusDay(ed, field.slice(4));
+  }
+
   // ---------------------------------------------------------------- 表单
   const val = (form, name) => {
     const el = form.elements[name];
@@ -833,9 +1184,13 @@ const HcbApp = (function () {
         .filter((x) => x.id === id)[0];
       if (!item) return toast("对象已不存在，请重新打开抽屉", { err: 1 });
       const policy = parseJsonField(form, "policy", "array");
-      const win = parseJsonField(form, "window", "object");
+      const win = windowFromForm(form);
       if (!policy.ok) return formError(form, "工具策略：" + policy.error + "（未保存）");
-      if (!win.ok) return formError(form, "时间窗：" + win.error + "（未保存）");
+      if (!win.ok) {
+        formError(form, "时间窗：" + win.error + "（未保存）");
+        focusWindowField(form, win.field);
+        return;
+      }
       const calls = [];
       if (policy.value !== item.policy) {
         calls.push([isToken ? "token.policy" : "oauth.policy", { id, policy: policy.value }]);

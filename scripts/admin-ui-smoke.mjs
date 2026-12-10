@@ -291,11 +291,62 @@ check("nas/drawer token (no policy)", nasTok.body + (nasTok.foot || ""));
 HcbData.set(APP_STATE);
 const appTok = HcbRender.drawer("token", APP_STATE.tokens[0].id);
 if (!/policy-edit/.test(appTok.body)) failures.push("app/token: caps.policies 为真但没渲染策略编辑器");
+if (!/data-window-editor/.test(appTok.body)) failures.push("app/token: 缺少可视化编辑器");
+if (!/data-win-track="mon"/.test(appTok.body)) failures.push("app/token: 缺少画布轨道");
+if (!/data-win-day="mon"/.test(appTok.body)) failures.push("app/token: 缺少周一填行");
+if (!/data-win-summary/.test(appTok.body)) failures.push("app/token: 缺少摘要");
+if (!/data-win-converted/.test(appTok.body)) failures.push("app/token: 旧格式缺少转换提示");
+if (/name="window"/.test(appTok.body)) failures.push("app/token: 合法窗口不应再渲染旧 JSON 文本框");
 check("app/drawer token (policy)", appTok.body + (appTok.foot || ""));
+APP_STATE.tokens.push({ id: "bad", kind: "static", name: "坏窗口", prefix: "bad…", scopes: ["不限"], status: "active", userId: "admin", createdAt: null, lastUsed: null, expires: null, policy: null, window: '{"days":[]}' });
+HcbData.set(APP_STATE);
+const badTok = HcbRender.drawer("token", "bad");
+if (!/data-win-raw/.test(badTok.body)) failures.push("app/token: 坏数据缺少修复文本框");
+check("app/drawer token (bad window)", badTok.body + (badTok.foot || ""));
+APP_STATE.tokens.push({ id: "weekly", kind: "static", name: "周窗口", prefix: "wk…", scopes: ["不限"], status: "active", userId: "admin", createdAt: null, lastUsed: null, expires: null, policy: null, window: '{"tz":"Asia/Shanghai","weekly":{"mon":[["09:00","12:00"],["14:00","18:00"]]}}' });
+HcbData.set(APP_STATE);
+const weeklyTok = HcbRender.drawer("token", "weekly");
+if (/data-win-converted/.test(weeklyTok.body)) failures.push("app/token: weekly 不应标记旧格式");
+if (!/data-win-summary/.test(weeklyTok.body)) failures.push("app/token: weekly 缺少摘要");
+check("app/drawer token (weekly window)", weeklyTok.body + (weeklyTok.foot || ""));
 const appCli = HcbRender.drawer("oauth", APP_STATE.oauth[0].id);
 if (!/policy-edit/.test(appCli.body)) failures.push("app/oauth: caps.policies 为真但没渲染策略编辑器");
 check("app/drawer oauth (policy)", appCli.body + (appCli.foot || ""));
-cases += 3;
+cases += 5;
+
+// ---- 时间窗模型（weekly / 旧单段）
+const W = HcbData.win;
+const winFail = (msg) => failures.push("win: " + msg);
+const weeklyDraft = W.draft('{"tz":"Asia/Shanghai","weekly":{"mon":[["09:00","12:00"],["14:00","18:00"]],"sat":[["10:00","15:00"]]}}', "UTC");
+if (weeklyDraft.converted) winFail("weekly 不应标记为旧格式");
+if (weeklyDraft.days.mon.length !== 2 || weeklyDraft.days.sat.length !== 1) winFail("weekly 段数不对");
+
+const legacyDraft = W.draft('{"days":[1],"start":"22:00","end":"06:00"}', "Asia/Shanghai");
+if (!legacyDraft.converted) winFail("旧格式应标记转换");
+if (legacyDraft.days.mon[0].from !== "22:00" || legacyDraft.days.mon[0].to !== "24:00") winFail("旧跨午夜头段不对");
+if (legacyDraft.days.tue[0].from !== "00:00" || legacyDraft.days.tue[0].to !== "06:00") winFail("旧跨午夜尾巴不对");
+if (W.draft('{"days":[]}', "UTC").unrepresentable !== true) winFail("days:[] 应进修复模式");
+if (W.draft('{"start":"09:00","end":"09:00"}', "UTC").unrepresentable !== true) winFail("零长度应进修复模式");
+if (W.draft('{"start":"08:07","end":"09:00"}', "UTC").days.mon[0].from !== "08:07") winFail("非整点被改写");
+const allDayOne = W.draft('{"days":[1],"start":"00:00","end":"00:00"}', "UTC");
+if (allDayOne.days.mon[0].from !== "00:00" || allDayOne.days.mon[0].to !== "24:00") winFail("单日全天转换不对");
+if (allDayOne.days.tue.length !== 0) winFail("单日全天不应覆盖周二");
+
+const baseDraft = { tz: "UTC", days: W.emptyDays(), from: "", until: "" };
+baseDraft.days.mon = [{ from: "09:00", to: "12:00" }, { from: "12:00", to: "14:00" }];
+if (W.build(baseDraft).ok !== true) winFail("相邻段应合法");
+const dupDraft = JSON.parse(JSON.stringify(baseDraft));
+dupDraft.days.mon[1] = { from: "11:00", to: "13:00" };
+if (W.build(dupDraft).ok !== false) winFail("重叠应拒绝");
+if (W.build(Object.assign({}, baseDraft, { from: "2026-11-01", until: "2026-11-02T00:00:00Z" })).ok !== false) winFail("日期/瞬时混用应拒绝");
+const emptyDraft = { tz: "UTC", days: W.emptyDays(), from: "", until: "" };
+if (W.build(emptyDraft).value !== null) winFail("空周无边界应存 null");
+const weekdaysDraft = { tz: "UTC", days: W.emptyDays(), from: "", until: "" };
+for (const day of ["mon", "tue", "wed", "thu", "fri"]) weekdaysDraft.days[day] = [{ from: "09:00", to: "18:00" }];
+if (!W.summary(weekdaysDraft).includes("工作日")) winFail("摘要应合并工作日");
+if (!W.summary(weeklyDraft).includes("周一") || !W.summary(weeklyDraft).includes("周六")) winFail("摘要应列出周六");
+if (!W.summary(emptyDraft).includes("每天全天")) winFail("空周摘要应为每天全天");
+if (W.time("900") !== "09:00" || W.time("1800") !== "18:00" || W.time("24:00", true) !== "24:00") winFail("时间归一化不对");
 
 if (failures.length) {
   console.error("admin-ui smoke: FAIL");

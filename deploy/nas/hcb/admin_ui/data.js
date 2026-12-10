@@ -504,11 +504,313 @@ const HcbData = (function () {
     return { line, area };
   }
 
+  // ------------------------------------------------------- 时间窗（weekly / 旧单段）
+  const WIN_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+  const WIN_DAY_LABELS = { mon: "周一", tue: "周二", wed: "周三", thu: "周四", fri: "周五", sat: "周六", sun: "周日" };
+  const WIN_TZ = ["Asia/Shanghai", "Asia/Tokyo", "Asia/Singapore", "Europe/London", "Europe/Berlin", "America/New_York", "America/Los_Angeles", "UTC"];
+  const WIN_MAX = 64;
+
+  function winEmptyDays() {
+    const out = {};
+    for (const day of WIN_DAYS) out[day] = [];
+    return out;
+  }
+
+  /** "9:00" / "900" / "18" / "24:00" -> "HH:MM"；非法返回 ""。end 允许 24:00。 */
+  function winTime(text, end) {
+    const raw = String(text === null || text === undefined ? "" : text).trim().replace(/：/g, ":");
+    if (!raw) return "";
+    let hour, minute;
+    if (raw.indexOf(":") >= 0) {
+      const parts = raw.split(":");
+      if (parts.length !== 2 || !/^\d{1,2}$/.test(parts[0]) || !/^\d{2}$/.test(parts[1])) return "";
+      hour = Number(parts[0]);
+      minute = Number(parts[1]);
+    } else {
+      if (!/^\d{1,4}$/.test(raw)) return "";
+      if (raw.length <= 2) {
+        hour = Number(raw);
+        minute = 0;
+      } else {
+        hour = Number(raw.slice(0, raw.length - 2));
+        minute = Number(raw.slice(-2));
+      }
+    }
+    if (hour === 24 && minute === 0 && end) return "24:00";
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return "";
+    return `${pad(hour)}:${pad(minute)}`;
+  }
+
+  function winMinutes(text) {
+    const value = winTime(text, true);
+    if (!value) return null;
+    if (value === "24:00") return 1440;
+    const parts = value.split(":").map(Number);
+    return parts[0] * 60 + parts[1];
+  }
+
+  function winHHMM(minutes) {
+    const value = Math.max(0, Math.min(1440, Math.round(minutes)));
+    if (value === 1440) return "24:00";
+    return `${pad(Math.floor(value / 60))}:${pad(value % 60)}`;
+  }
+
+  function winIana(zone) {
+    if (typeof zone !== "string" || !zone || zone.length > 80) return false;
+    try { new Intl.DateTimeFormat("en-US", { timeZone: zone }); return true; } catch (e) { return false; }
+  }
+
+  /** 窗口时区的“现在”与星期；时区不合法返回 null。 */
+  function winClock(zone, nowMs) {
+    if (!winIana(zone)) return null;
+    try {
+      const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: zone, hourCycle: "h23", weekday: "short", hour: "2-digit", minute: "2-digit",
+      }).formatToParts(new Date(nowMs === undefined ? Date.now() : nowMs));
+      const get = (type) => (parts.find((part) => part.type === type) || {}).value;
+      const key = { Mon: "mon", Tue: "tue", Wed: "wed", Thu: "thu", Fri: "fri", Sat: "sat", Sun: "sun" }[get("weekday")] || null;
+      return { minutes: Number(get("hour")) * 60 + Number(get("minute")), day: key };
+    } catch (e) { return null; }
+  }
+
+  function winIntervalRows(list, out, key) {
+    const rows = [];
+    for (const interval of list) {
+      if (!Array.isArray(interval) || interval.length !== 2) return `${key} 的时段必须是 [开始, 结束]`;
+      const from = winTime(interval[0], false);
+      const to = winTime(interval[1], true);
+      if (!from || !to) return `时段时间不合法：${String(interval[0])}–${String(interval[1])}`;
+      if (winMinutes(to) <= winMinutes(from)) return `结束须晚于开始：${from}–${to}`;
+      rows.push({ from, to });
+    }
+    rows.sort((a, b) => winMinutes(a.from) - winMinutes(b.from));
+    for (let i = 1; i < rows.length; i++) {
+      if (winMinutes(rows[i - 1].to) > winMinutes(rows[i].from)) return `${key} 的时段重叠`;
+    }
+    out[key] = rows;
+    return "";
+  }
+
+  /** 解析窗口；kind: none / weekly / legacy / invalid。 */
+  function winParse(text) {
+    if (text === null || text === undefined || String(text).trim() === "") return { kind: "none", value: null, error: "" };
+    let value = text;
+    if (typeof text === "string") {
+      try { value = JSON.parse(text); } catch (e) { return { kind: "invalid", value: null, error: "时间窗不是合法 JSON" }; }
+    }
+    if (!value || typeof value !== "object" || Array.isArray(value)) return { kind: "invalid", value: null, error: "时间窗必须是 JSON 对象" };
+    return { kind: Object.prototype.hasOwnProperty.call(value, "weekly") ? "weekly" : "legacy", value, error: "" };
+  }
+
+  /** 把已存窗口转成编辑器草稿；旧单段在这里无损转换。 */
+  function winDraft(text, fallbackTz) {
+    const empty = winEmptyDays();
+    const base = { tz: fallbackTz || "Asia/Shanghai", days: empty, from: "", until: "", converted: false, unrepresentable: false, tzFallback: false, error: "", raw: text };
+    const parsed = winParse(text);
+    if (parsed.kind === "none") return base;
+    if (parsed.kind === "invalid") return Object.assign({}, base, { error: parsed.error });
+    const value = parsed.value;
+    const allowed = ["tz", "days", "start", "end", "from", "until", "weekly"];
+    const extra = Object.keys(value).filter((key) => allowed.indexOf(key) < 0);
+    if (extra.length) return Object.assign({}, base, { unrepresentable: true, error: "窗口含未知键：" + extra.join("、") });
+    const tz = typeof value.tz === "string" ? value.tz.trim() : "";
+    const out = Object.assign({}, base, {
+      tz: tz || base.tz,
+      tzFallback: !tz,
+      from: typeof value.from === "string" ? value.from : "",
+      until: typeof value.until === "string" ? value.until : "",
+    });
+    if ((value.from !== undefined && value.from !== null && typeof value.from !== "string")
+      || (value.until !== undefined && value.until !== null && typeof value.until !== "string")) {
+      return Object.assign(out, { unrepresentable: true, error: "from/until 必须是字符串" });
+    }
+
+    if (parsed.kind === "weekly") {
+      if (!tz) return Object.assign(out, { error: "weekly 时间窗必须指定时区" });
+      if (value.days !== undefined || value.start !== undefined || value.end !== undefined) {
+        return Object.assign(out, { unrepresentable: true, error: "weekly 与 days/start/end 不能同时存在" });
+      }
+      if (!value.weekly || typeof value.weekly !== "object" || Array.isArray(value.weekly)) {
+        return Object.assign(out, { error: "weekly 必须是对象" });
+      }
+      const days = winEmptyDays();
+      let total = 0;
+      for (const key of Object.keys(value.weekly)) {
+        if (WIN_DAYS.indexOf(key) < 0) return Object.assign(out, { unrepresentable: true, error: "未知星期：" + key });
+        if (!Array.isArray(value.weekly[key])) return Object.assign(out, { unrepresentable: true, error: key + " 的时段必须是数组" });
+        total += value.weekly[key].length;
+        if (total > WIN_MAX) return Object.assign(out, { unrepresentable: true, error: "时段超过 " + WIN_MAX + " 段" });
+        const bad = winIntervalRows(value.weekly[key], days, key);
+        if (bad) return Object.assign(out, { unrepresentable: true, error: bad });
+      }
+      return Object.assign(out, { days });
+    }
+
+    // 旧单段 → 按天；只有带 days/start/end 的才是需要转换的单段窗口。
+    out.converted = value.days !== undefined || value.start !== undefined || value.end !== undefined;
+    let dayKeys;
+    if (value.days === undefined || value.days === null) {
+      dayKeys = WIN_DAYS.slice();
+    } else if (Array.isArray(value.days)) {
+      if (!value.days.length) return Object.assign(out, { unrepresentable: true, error: "该窗口不适用于任何天，无法用按天时段表示" });
+      dayKeys = [];
+      for (const day of value.days) {
+        if (typeof day !== "number" || !Number.isInteger(day) || day < 1 || day > 7) {
+          return Object.assign(out, { unrepresentable: true, error: "days 必须是 1–7" });
+        }
+        dayKeys.push(WIN_DAYS[day - 1]);
+      }
+      dayKeys = Array.from(new Set(dayKeys));
+    } else {
+      return Object.assign(out, { unrepresentable: true, error: "days 必须是数组" });
+    }
+
+    const hasStart = value.start !== undefined && value.start !== null && value.start !== "";
+    const hasEnd = value.end !== undefined && value.end !== null && value.end !== "";
+    const from = hasStart ? winTime(value.start, false) : "";
+    const to = hasEnd ? winTime(value.end, true) : "";
+    if (hasStart && !from) return Object.assign(out, { unrepresentable: true, error: "start 不合法" });
+    if (hasEnd && !to) return Object.assign(out, { unrepresentable: true, error: "end 不合法" });
+    const startMin = hasStart ? winMinutes(from) : null;
+    const endMin = hasEnd ? winMinutes(to) : null;
+    const days = winEmptyDays();
+    const add = (key, item) => { days[key].push(item); };
+    const nextDay = (key) => WIN_DAYS[(WIN_DAYS.indexOf(key) + 1) % 7];
+
+    if (!hasStart && !hasEnd) {
+      // 空网格 = 每天全天
+    } else if (hasStart && !hasEnd) {
+      for (const key of dayKeys) add(key, { from, to: "24:00" });
+    } else if (!hasStart && hasEnd) {
+      for (const key of dayKeys) add(key, { from: "00:00", to });
+    } else if (startMin === endMin) {
+      if (startMin === 0) {
+        // 00:00–00:00 = 全天；只选部分天时要写成显式全天段
+        if (dayKeys.length !== 7) {
+          for (const key of dayKeys) add(key, { from: "00:00", to: "24:00" });
+        }
+      } else {
+        return Object.assign(out, { unrepresentable: true, error: "零长度窗口无法用按天时段表示" });
+      }
+    } else if (startMin < endMin) {
+      for (const key of dayKeys) add(key, { from, to });
+    } else {
+      for (const key of dayKeys) {
+        add(key, { from, to: "24:00" });
+        add(nextDay(key), { from: "00:00", to });
+      }
+    }
+    for (const key of WIN_DAYS) {
+      days[key].sort((a, b) => winMinutes(a.from) - winMinutes(b.from));
+      for (let i = 1; i < days[key].length; i++) {
+        if (winMinutes(days[key][i - 1].to) > winMinutes(days[key][i].from)) {
+          return Object.assign(out, { unrepresentable: true, error: "旧窗口转换后重叠，无法用按天时段表示" });
+        }
+      }
+    }
+    return Object.assign(out, { days });
+  }
+
+  /** 从草稿构建窗口对象；空周 + 无边界 => null。 */
+  function winBuild(draft) {
+    const source = draft || {};
+    const tz = typeof source.tz === "string" ? source.tz.trim() : "";
+    if (!winIana(tz)) return { ok: false, value: null, error: "时区不合法", field: "tz" };
+    const days = source.days || {};
+    const weekly = {};
+    let total = 0;
+    for (const key of WIN_DAYS) {
+      const rows = Array.isArray(days[key]) ? days[key] : [];
+      const cleaned = [];
+      for (const row of rows) {
+        const from = winTime(row && row.from, false);
+        const to = winTime(row && row.to, true);
+        if (!from && !to) continue;
+        if (!from || !to) return { ok: false, value: null, error: `${WIN_DAY_LABELS[key]}的时段不完整`, field: `day:${key}` };
+        if (winMinutes(to) <= winMinutes(from)) return { ok: false, value: null, error: `${WIN_DAY_LABELS[key]}：结束须晚于开始`, field: `day:${key}` };
+        cleaned.push({ from, to });
+      }
+      cleaned.sort((a, b) => winMinutes(a.from) - winMinutes(b.from));
+      for (let i = 1; i < cleaned.length; i++) {
+        if (winMinutes(cleaned[i - 1].to) > winMinutes(cleaned[i].from)) {
+          return { ok: false, value: null, error: `${WIN_DAY_LABELS[key]}的时段重叠`, field: `day:${key}` };
+        }
+      }
+      total += cleaned.length;
+      if (total > WIN_MAX) return { ok: false, value: null, error: `时段不能超过 ${WIN_MAX} 段`, field: "days" };
+      if (cleaned.length) weekly[key] = cleaned.map((row) => [row.from, row.to]);
+    }
+
+    const from = String(source.from === null || source.from === undefined ? "" : source.from).trim();
+    const until = String(source.until === null || source.until === undefined ? "" : source.until).trim();
+    const isDate = (text) => {
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+      if (!match) return false;
+      const year = Number(match[1]);
+      const month = Number(match[2]);
+      const day = Number(match[3]);
+      const date = new Date(Date.UTC(year, month - 1, day));
+      return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+    };
+    const isInstant = (text) => /(?:Z|[+-]\d{2}:\d{2})$/.test(text) && text.indexOf("T") >= 0 && !isNaN(Date.parse(text));
+    for (const [name, text] of [["from", from], ["until", until]]) {
+      if (text && !isDate(text) && !isInstant(text)) return { ok: false, value: null, error: `${name} 必须是 YYYY-MM-DD 或带时区的 ISO 时刻`, field: name };
+    }
+    if (from && until) {
+      if (isDate(from) !== isDate(until)) return { ok: false, value: null, error: "from/until 不能一个是日期、一个是时刻", field: "from" };
+      if (isDate(from)) {
+        if (from > until) return { ok: false, value: null, error: "from 不能晚于 until", field: "from" };
+      } else if (Date.parse(from) >= Date.parse(until)) {
+        return { ok: false, value: null, error: "from 必须早于 until", field: "from" };
+      }
+    }
+
+    const value = {};
+    value.tz = tz;
+    if (Object.keys(weekly).length) value.weekly = weekly;
+    if (from) value.from = from;
+    if (until) value.until = until;
+    if (!value.weekly && !from && !until) return { ok: true, value: null, error: "", field: "" };
+    return { ok: true, value, error: "", field: "" };
+  }
+
+  /** 人读摘要；空周 = 每天全天。 */
+  function winSummary(draft) {
+    const source = draft || {};
+    if (source.error) return "无法解析时间窗";
+    const days = source.days || {};
+    const groups = [];
+    for (const key of WIN_DAYS) {
+      const rows = (Array.isArray(days[key]) ? days[key] : []).filter((row) => row && row.from && row.to);
+      if (!rows.length) continue;
+      const text = rows.map((row) => `${row.from}–${row.to}`).join("、");
+      const existing = groups.find((group) => group.text === text);
+      if (existing) existing.keys.push(key);
+      else groups.push({ keys: [key], text });
+    }
+    if (!groups.length) return "每天全天";
+    const label = (keys) => {
+      if (keys.length === 7) return "每天";
+      if (keys.length === 5 && ["mon", "tue", "wed", "thu", "fri"].every((key) => keys.indexOf(key) >= 0)) return "工作日";
+      if (keys.length === 2 && keys.indexOf("sat") >= 0 && keys.indexOf("sun") >= 0) return "周末";
+      return keys.map((key) => WIN_DAY_LABELS[key]).join("、");
+    };
+    const parts = groups.map((group) => `${label(group.keys)} ${group.text === "00:00–24:00" ? "全天" : group.text}`);
+    const joined = parts.join("；");
+    if (groups.length > 2 || Array.from(joined).length > 48) return `自定义 · ${groups.length} 个时段`;
+    return joined;
+  }
+
   return {
     LABELS, TUNNEL_MODES, D, H, COVERAGE_DAYS,
     normalize, set, loaded: () => loaded, data: () => DATA,
     rel, fmtDate, fmt, fmtFull, num, short, stamp,
     covLevel, sparkPaths, deriveRole, outcomeOf,
     empty: () => normalize({}),
+    win: {
+      DAYS: WIN_DAYS, DAY_LABELS: WIN_DAY_LABELS, TZ: WIN_TZ, MAX: WIN_MAX,
+      time: winTime, minutes: winMinutes, hhmm: winHHMM, iana: winIana, clock: winClock,
+      emptyDays: winEmptyDays, parse: winParse, draft: winDraft, build: winBuild, summary: winSummary,
+    },
   };
 })();

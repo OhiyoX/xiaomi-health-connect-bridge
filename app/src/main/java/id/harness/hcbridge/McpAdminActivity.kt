@@ -647,7 +647,7 @@ class McpAdminActivity : AppCompatActivity() {
     private fun editClientWindow(c: ClientRow) {
         editJson(
             title = "「${c.name}」时间窗",
-            hint = "JSON：留空 = 不限；{\"days\":[1,2,3,4,5],\"start\":\"08:00\",\"end\":\"23:00\"}",
+            hint = "JSON：留空 = 不限；单段 {\"days\":[1,2,3,4,5],\"start\":\"08:00\",\"end\":\"23:00\"}；多段 {\"tz\":\"Asia/Shanghai\",\"weekly\":{\"mon\":[[\"09:00\",\"12:00\"]]}}",
             initial = c.windowJson,
         ) { input -> applyClientWindow(c.clientId, input) }
     }
@@ -663,7 +663,7 @@ class McpAdminActivity : AppCompatActivity() {
     private fun editKeyWindow(k: KeyRow) {
         editJson(
             title = "「${k.label}」时间窗",
-            hint = "JSON：留空 = 不限；{\"days\":[1,2,3,4,5],\"start\":\"08:00\",\"end\":\"23:00\"}",
+            hint = "JSON：留空 = 不限；单段 {\"days\":[1,2,3,4,5],\"start\":\"08:00\",\"end\":\"23:00\"}；多段 {\"tz\":\"Asia/Shanghai\",\"weekly\":{\"mon\":[[\"09:00\",\"12:00\"]]}}",
             initial = k.windowJson,
         ) { input -> applyKeyWindow(k.id, input) }
     }

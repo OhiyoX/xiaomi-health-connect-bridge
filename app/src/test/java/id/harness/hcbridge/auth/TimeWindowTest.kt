@@ -214,4 +214,107 @@ class TimeWindowTest {
         assertTrue(withDays, withDays.contains("周一"))
         assertTrue(withDays, withDays.contains("09:00–22:00"))
     }
+
+    // ---------------------------------------------------------------- weekly
+
+    @Test
+    fun weeklyMultipleIntervalsPerDay() {
+        val w = """{"tz":"Asia/Shanghai","weekly":{"mon":[["09:00","12:00"],["14:00","18:00"]],"sat":[["10:00","15:00"]]}}"""
+        assertTrue(active(w, "2026-11-02T09:00"))   // 周一
+        assertFalse(active(w, "2026-11-02T12:00"))
+        assertTrue(active(w, "2026-11-02T14:00"))
+        assertFalse(active(w, "2026-11-02T18:00"))
+        assertFalse(active(w, "2026-11-03T10:00"))  // 周二关闭
+        assertTrue(active(w, "2026-11-07T10:00"))   // 周六
+    }
+
+    @Test
+    fun weeklyEmptyMeansAllDay() {
+        assertTrue(active("""{"tz":"UTC","weekly":{}}""", "2026-11-03T00:00"))
+        assertTrue(active("""{"tz":"UTC","weekly":{}}""", "2026-11-03T23:59"))
+    }
+
+    @Test
+    fun weeklyRequiresTimezoneAndRejectsLegacyFields() {
+        assertThrows(IllegalArgumentException::class.java) {
+            active("""{"weekly":{}}""", "2026-11-03T10:00")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            active("""{"tz":"UTC","weekly":{},"start":"09:00","end":"10:00"}""", "2026-11-03T10:00")
+        }
+    }
+
+    @Test
+    fun weeklyRejectsCrossMidnightOverlapDuplicateUnknownDay() {
+        for (bad in listOf(
+            """{"tz":"UTC","weekly":{"mon":[["22:00","06:00"]]}}""",
+            """{"tz":"UTC","weekly":{"mon":[["09:00","12:00"],["11:00","13:00"]]}}""",
+            """{"tz":"UTC","weekly":{"mon":[["09:00","12:00"],["09:00","12:00"]]}}""",
+            """{"tz":"UTC","weekly":{"monday":[["09:00","12:00"]]}}""",
+            """{"tz":"UTC","weekly":{"mon":[["09:00","09:00"]]}}"""
+        )) {
+            assertThrows("应拒绝: $bad", IllegalArgumentException::class.java) {
+                active(bad, "2026-11-02T10:00")
+            }
+        }
+    }
+
+    @Test
+    fun weeklyAllowsAdjacentIntervals() {
+        val w = """{"tz":"UTC","weekly":{"mon":[["09:00","12:00"],["12:00","14:00"]]}}"""
+        val utc = ZoneId.of("UTC")
+        assertTrue(active(w, "2026-11-02T10:00", utc))
+        assertTrue(active(w, "2026-11-02T13:00", utc))
+        assertFalse(active(w, "2026-11-02T14:00", utc))
+    }
+
+    @Test
+    fun weeklyCanonicalSortsAndIsIdempotent() {
+        val c = TimeWindow.canonical(
+            """{"weekly":{"mon":[["14:00","18:00"],["09:00","12:00"]],"sat":[["10:00","15:00"]],"tue":[]},"tz":"Asia/Shanghai"}"""
+        )
+        assertEquals(
+            """{"tz":"Asia/Shanghai","weekly":{"mon":[["09:00","12:00"],["14:00","18:00"]],"sat":[["10:00","15:00"]]}}""",
+            c
+        )
+        assertEquals(c, TimeWindow.canonical(c))
+        assertEquals("""{"tz":"UTC"}""", TimeWindow.canonical("""{"tz":"UTC","weekly":{}}"""))
+    }
+
+    @Test
+    fun weeklyDescribeGroupsDays() {
+        val text = TimeWindow.describe(
+            """{"tz":"Asia/Shanghai","weekly":{"mon":[["09:00","18:00"]],"tue":[["09:00","18:00"]],"wed":[["09:00","18:00"]],"thu":[["09:00","18:00"]],"fri":[["09:00","18:00"]],"sat":[["10:00","15:00"]]}}"""
+        )
+        assertTrue(text, text.contains("工作日"))
+        assertTrue(text, text.contains("09:00–18:00"))
+        assertTrue(text, text.contains("周六"))
+    }
+
+    @Test
+    fun weeklyUsesWindowTimezoneAcrossDst() {
+        val ny = ZoneId.of("America/New_York")
+        val w = """{"tz":"America/New_York","weekly":{"sun":[["01:30","02:30"]]}}"""
+        assertTrue(active(w, "2026-03-08T01:30", ny))
+        assertFalse(active(w, "2026-03-08T03:00", ny)) // 2026-03-08 春季前跳，02:00 直接到 03:00
+    }
+
+    @Test
+    fun instantBoundariesAreHalfOpenAndKindsCannotMix() {
+        val utc = ZoneId.of("UTC")
+        assertFalse(TimeWindow.active(
+            """{"tz":"UTC","from":"2026-11-01T00:00:00Z","until":"2026-11-03T00:00:00Z"}""",
+            at(utc, "2026-11-03T00:00"), utc
+        ))
+        assertTrue(TimeWindow.active(
+            """{"tz":"UTC","from":"2026-11-01","until":"2026-11-03"}""",
+            at(utc, "2026-11-03T23:59"), utc
+        ))
+        assertThrows(IllegalArgumentException::class.java) {
+            TimeWindow.canonical("""{"tz":"UTC","from":"2026-11-01","until":"2026-11-03T00:00:00Z"}""")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            TimeWindow.canonical("""{"tz":"UTC","from":"2026-11-03T00:00:00Z","until":"2026-11-03T00:00:00Z"}""")
+        }
+    }
 }
