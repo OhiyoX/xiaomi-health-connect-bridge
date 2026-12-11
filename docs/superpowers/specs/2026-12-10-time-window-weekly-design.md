@@ -24,7 +24,7 @@ hc-bridge 的「分时授权」现在只能在一个文本框里写 JSON，每�
 **非目标**
 
 - 不引入 obsidian 的约束模型（主体、能力、`suspend`/`revoke`、总开关）；hc-bridge 的四层窗口与交集语义不变。
-- 不新增 API 动作；仍用 `token.window` / `oauth.window`（App 专属）。
+- 不新增 API 动作；仍用 `token.window` / `oauth.window`（NAS 与 App 都实现）。
 - 不做服务端渲染的“当前是否允许”判定卡；编辑器只显示摘要、时间轴与“现在”竖线。
 - 不做多语言；文案中文。
 - 不新增第三方依赖。
@@ -94,7 +94,7 @@ hc-bridge 的「分时授权」现在只能在一个文本框里写 JSON，每�
 - 空的 `weekly`（没有段）规范化为省略 `weekly`；语义等于每天全天。`weekly: {}` 与 `{"tz":...}` 规范化后相同。
 - 绝对时刻按窗口 `tz` 渲染为带偏移的 ISO（沿用现有 Kotlin 行为），不改写成 UTC。
 - 归一化必须幂等。
-- canonical 的产出者是**写入路径**：App 的 `AdminActions` 调 `TimeWindow.canonical`；编辑器只为“未改动就不发请求”的比较多做一份同形输出（键序与排序同上）。若两侧暂时格式不同，最多多发一次写；保存后重拉即稳定。NAS 没有 window 动作（`caps.policies` 只在 App），Python 不需要为编辑器产 canonical。
+- canonical 的产出者是**写入路径**：App 的 `AdminActions` 调 `TimeWindow.canonical`；编辑器只为“未改动就不发请求”的比较多做一份同形输出（键序与排序同上）。若两侧暂时格式不同，最多多发一次写；保存后重拉即稳定。NAS 也有 window 动作：服务端用 `policy.window_description` 校验后存 JSON 文本，Python 不产 canonical。
 
 ### 5.3 判定
 
@@ -252,7 +252,7 @@ hc-bridge 的「分时授权」现在只能在一个文本框里写 JSON，每�
 ## 9. 文档
 
 - `docs/superpowers/specs/2026-11-02-oauth-admin-design.md` §8.3：新格式、互斥、跨午夜限制、重叠、边界规则、旧形态兼容。
-- `admin-ui/API.md`：`window` 形态说明与 UI 行为（App 专属不变）。
+- `admin-ui/API.md`：`window` 形态说明与 UI 行为（NAS 与 App 都支持）。
 - `OPERATIONS.md` 的 key/window 段落：补一句 weekly 与跨夜拆两天。
 - `TimeWindow.kt` KDoc、`McpAdminActivity` 提示。
 - 本设计、分析报告、实施计划。

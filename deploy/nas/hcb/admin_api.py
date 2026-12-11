@@ -25,6 +25,7 @@ from . import audit
 from . import auth
 from . import db as hdb
 from . import oauth
+from . import policy
 from . import stats
 from . import web
 
@@ -71,8 +72,9 @@ ASSET_HEADERS = (
 ACTION_NAMES = (
     "user.create", "user.update", "user.toggle", "user.delete",
     "session.revoke", "session.revoke-others",
-    "token.create", "token.revoke",
+    "token.create", "token.revoke", "token.policy", "token.window",
     "oauth.create", "oauth.toggle", "oauth.delete",
+    "oauth.policy", "oauth.window",
     "pending.decide",
     "coverage.backfill",
     "audit.verify",
@@ -80,7 +82,7 @@ ACTION_NAMES = (
     "security.totp-confirm", "security.totp-rebind", "security.totp-disable",
     "settings.update",
 )
-"""API.md §4 的 19 个动作；``GET /admin/api/state`` 只读。"""
+"""API.md §4 的 23 个动作；``GET /admin/api/state`` 只读。"""
 
 _SID_RE = re.compile(r"^[0-9a-f]{64}$")
 _FAMILY_RE = re.compile(r"^[A-Za-z0-9_-]{1,160}$")
@@ -316,7 +318,8 @@ def build_state(con: sqlite3.Connection, session: dict, secret: str, *,
         "metrics": _safe(lambda: _metrics(con), _empty_metrics),
         "audit": _safe(lambda: _audit(con), _empty_audit),
         "security": _safe(lambda: _security(con), _empty_security),
-        "caps": {"users": "full", "sessions": "full", "settings": False},
+        "caps": {"users": "full", "sessions": "full", "settings": False,
+                 "policies": "full"},
         "csrf": auth.csrf_token(secret, session["sid"]),
     }
 
@@ -489,6 +492,8 @@ def _tokens(con: sqlite3.Connection) -> list[dict]:
         "expires": None,
         "kind": "static",
         "family": "",
+        "policy": row["tool_policy_json"],
+        "window": row["window_json"],
     } for row in auth.static_token_list(con, include_revoked=True)]
 
 
@@ -502,6 +507,8 @@ def _oauth(con: sqlite3.Connection) -> list[dict]:
         "status": "revoked" if client["revoked"] else "active",
         "createdAt": client["created_at"],
         "lastAuth": client["last_used_at"],
+        "policy": client["tool_policy_json"],
+        "window": client["window_json"],
     } for client in oauth.list_clients(con, include_revoked=True)]
 
 
@@ -1019,6 +1026,89 @@ def _totp_rebind(con, payload, session, handler, headers) -> dict:
     return {"secret": secret, "uri": admin._otp_uri(secret)}
 
 
+def _json_field(value: object) -> object:
+    """策略/窗口的 JSON 文本；空串与 null 都表示“清空”。"""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ApiError(_MSG_INVALID)
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        return json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        raise ApiError("JSON 格式不正确。") from None
+
+
+def _stored_policy(value: object) -> str | None:
+    parsed = _json_field(value)
+    if parsed is None:
+        return None
+    checked, corrupt = policy.parse_policy(parsed)
+    if corrupt:
+        raise ApiError("工具策略必须是 JSON 数组，或 null（不限）。")
+    return json.dumps(checked, ensure_ascii=False, separators=(",", ":"))
+
+
+def _stored_window(value: object) -> str | None:
+    parsed = _json_field(value)
+    if parsed is None:
+        return None
+    if policy.window_description(parsed) is None:
+        raise ApiError("时间窗不合法：检查时区、时段与重叠。")
+    return json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
+
+
+def _static_token_id(con, payload: dict) -> int:
+    token_id = _int(payload, "id")
+    row = con.execute("SELECT id FROM agent_tokens WHERE id=?", (token_id,)).fetchone()
+    if row is None:
+        raise ApiError("令牌不存在。")
+    return token_id
+
+
+def _oauth_client_id(con, payload: dict) -> str:
+    client_id = _client_id(payload)
+    row = con.execute(
+        "SELECT client_id FROM oauth_clients WHERE client_id=?", (client_id,)).fetchone()
+    if row is None:
+        raise ApiError("没有找到这个客户端。")
+    return client_id
+
+
+def _token_policy(con, payload, session, handler, headers) -> dict:
+    token_id = _static_token_id(con, payload)
+    con.execute("UPDATE agent_tokens SET tool_policy_json=? WHERE id=?",
+                (_stored_policy(payload.get("policy")), token_id))
+    admin.record_admin_action(con, "admin.key.policy", detail=f"id={token_id}")
+    return {}
+
+
+def _token_window(con, payload, session, handler, headers) -> dict:
+    token_id = _static_token_id(con, payload)
+    con.execute("UPDATE agent_tokens SET window_json=? WHERE id=?",
+                (_stored_window(payload.get("window")), token_id))
+    admin.record_admin_action(con, "admin.key.window", detail=f"id={token_id}")
+    return {}
+
+
+def _oauth_policy(con, payload, session, handler, headers) -> dict:
+    client_id = _oauth_client_id(con, payload)
+    con.execute("UPDATE oauth_clients SET tool_policy_json=? WHERE client_id=?",
+                (_stored_policy(payload.get("policy")), client_id))
+    admin.record_admin_action(con, "admin.client.policy", detail=f"client_id={client_id}")
+    return {}
+
+
+def _oauth_window(con, payload, session, handler, headers) -> dict:
+    client_id = _oauth_client_id(con, payload)
+    con.execute("UPDATE oauth_clients SET window_json=? WHERE client_id=?",
+                (_stored_window(payload.get("window")), client_id))
+    admin.record_admin_action(con, "admin.client.window", detail=f"client_id={client_id}")
+    return {}
+
+
 def _settings_update(con, payload, session, handler, headers) -> dict:
     policy = ("sessionTtlHours", "maxFailedLogins", "lockoutMinutes",
               "requireTotp", "allowPasswordLogin")
@@ -1041,6 +1131,7 @@ def _settings_update(con, payload, session, handler, headers) -> dict:
     return {"changed": 1}
 
 
+
 _ACTIONS = {
     "user.create": _user_create,
     "user.update": _user_update,
@@ -1050,9 +1141,13 @@ _ACTIONS = {
     "session.revoke-others": _session_revoke_others,
     "token.create": _token_create,
     "token.revoke": _token_revoke,
+    "token.policy": _token_policy,
+    "token.window": _token_window,
     "oauth.create": _oauth_create,
     "oauth.toggle": _oauth_toggle,
     "oauth.delete": _oauth_delete,
+    "oauth.policy": _oauth_policy,
+    "oauth.window": _oauth_window,
     "pending.decide": _pending_decide,
     "coverage.backfill": _coverage_backfill,
     "audit.verify": _audit_verify,

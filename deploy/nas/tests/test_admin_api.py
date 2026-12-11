@@ -136,7 +136,7 @@ class StateTests(ApiBase):
         self.assertTrue(data["security"]["passwordSet"])
         self.assertFalse(data["security"]["settingsEditable"])
         self.assertEqual(data["caps"], {"users": "full", "sessions": "full",
-                                        "settings": False})
+                                        "settings": False, "policies": "full"})
 
     def test_state_survives_a_broken_section(self):
         self.admin_login()
@@ -499,6 +499,89 @@ class TokenActionTests(ApiBase):
         self.assertIn("admin.key.revoke", [row["action"] for row in rows])
         blob = json.dumps(rows)
         self.assertNotIn(secret, blob)
+
+
+# ------------------------------------------------------------------ 策略与时间窗
+class PolicyActionTests(ApiBase):
+    def test_static_token_policy_and_window_round_trip(self):
+        self.admin_login()
+        created, _ = self.act_json(
+            "token.create", {"name": "policy-test", "scopes": ["health.read"]})
+        token_id = created["data"]["id"]
+        policy_text = '["hc_status"]'
+        window = {"tz": "Asia/Shanghai",
+                  "weekly": {"mon": [["09:00", "12:00"], ["14:00", "18:00"]]}}
+        data, _ = self.act_json("token.policy", {"id": token_id, "policy": policy_text})
+        self.assertTrue(data["ok"], data)
+        data, _ = self.act_json("token.window",
+                                {"id": token_id, "window": json.dumps(window)})
+        self.assertTrue(data["ok"], data)
+        state, _ = self.state()
+        row = next(item for item in state["tokens"] if item["id"] == str(token_id))
+        self.assertEqual(row["policy"], policy_text)
+        self.assertEqual(json.loads(row["window"])["weekly"]["mon"],
+                         [['09:00', '12:00'], ['14:00', '18:00']])
+        self.assertTrue(self.audit_rows("admin.key.policy"))
+        self.assertTrue(self.audit_rows("admin.key.window"))
+
+        for action, key in (("token.policy", "policy"), ("token.window", "window")):
+            data, _ = self.act_json(action, {"id": token_id, key: None})
+            self.assertTrue(data["ok"], data)
+        state, _ = self.state()
+        row = next(item for item in state["tokens"] if item["id"] == str(token_id))
+        self.assertIsNone(row["policy"])
+        self.assertIsNone(row["window"])
+
+    def test_policy_actions_fail_closed_on_bad_input(self):
+        self.admin_login()
+        created, _ = self.act_json(
+            "token.create", {"name": "policy-test", "scopes": ["health.read"]})
+        token_id = created["data"]["id"]
+        bad_windows = [
+            {"tz": "UTC", "weekly": {"mon": [["09:00", "12:00"], ["11:00", "13:00"]]}},
+            {"tz": "UTC", "day": [1]},
+            {"tz": "UTC", "weekly": {"mon": [["22:00", "02:00"]]}},
+        ]
+        data, _ = self.act_json("token.policy", {"id": token_id, "policy": '{"x": 1}'})
+        self.assertFalse(data["ok"], data)
+        for window in bad_windows:
+            data, _ = self.act_json("token.window",
+                                    {"id": token_id, "window": json.dumps(window)})
+            self.assertFalse(data["ok"], (window, data))
+        data, _ = self.act_json("token.window", {"id": token_id, "window": "not json"})
+        self.assertFalse(data["ok"], data)
+        state, _ = self.state()
+        row = next(item for item in state["tokens"] if item["id"] == str(token_id))
+        self.assertIsNone(row["policy"])
+        self.assertIsNone(row["window"])
+
+    def test_oauth_policy_and_window_round_trip(self):
+        self.admin_login()
+        created, _ = self.act_json(
+            "oauth.create", {"name": "Policy client", "kind": "public",
+                             "redirects": ["https://example.test/cb"]})
+        client_id = created["data"]["clientId"]
+        window = {"tz": "UTC", "weekly": {"fri": [["10:00", "15:00"]]}}
+        data, _ = self.act_json("oauth.policy",
+                                {"id": client_id, "policy": '["hc_status"]'})
+        self.assertTrue(data["ok"], data)
+        data, _ = self.act_json("oauth.window",
+                                {"id": client_id, "window": json.dumps(window)})
+        self.assertTrue(data["ok"], data)
+        state, _ = self.state()
+        row = next(item for item in state["oauth"] if item["id"] == client_id)
+        self.assertEqual(row["policy"], '["hc_status"]')
+        self.assertEqual(json.loads(row["window"])["weekly"]["fri"],
+                         [["10:00", "15:00"]])
+        self.assertTrue(self.audit_rows("admin.client.policy"))
+        self.assertTrue(self.audit_rows("admin.client.window"))
+
+    def test_policy_actions_require_existing_targets(self):
+        self.admin_login()
+        data, _ = self.act_json("token.policy", {"id": 999999, "policy": None})
+        self.assertFalse(data["ok"], data)
+        data, _ = self.act_json("oauth.window", {"id": "hc_missing", "window": None})
+        self.assertFalse(data["ok"], data)
 
 
 # ------------------------------------------------------------------ OAuth

@@ -132,8 +132,8 @@ window.AdminAPI = {
     "createdAt": 1760000000000, "lastUsed": 1763700000000, "expires": null,
     "kind": "",                        // 可选：static | access | refresh（App）
     "family": "",                      // 可选：OAuth 令牌族，撤销时回传
-    "policy": null,                    // 可选：工具策略 JSON 文本；null = 不限（App，caps.policies）
-    "window": null                     // 可选：时间窗 JSON 文本；null = 不限时（App，caps.policies）
+    "policy": null,                    // 可选：工具策略 JSON 文本；null = 不限（caps.policies）
+    "window": null                     // 可选：时间窗 JSON 文本；null = 不限时（caps.policies）
   }],
 
   "oauth": [{
@@ -142,8 +142,8 @@ window.AdminAPI = {
     "redirects": ["https://health.example.com/oauth/callback"],
     "status": "active",                // active | pending | disabled | revoked
     "createdAt": 1760000000000, "lastAuth": 1763700000000,
-    "policy": null,                    // 可选：工具策略 JSON 文本；null = 不限（App，caps.policies）
-    "window": null                     // 可选：时间窗 JSON 文本；null = 不限时（App，caps.policies）
+    "policy": null,                    // 可选：工具策略 JSON 文本；null = 不限（caps.policies）
+    "window": null                     // 可选：时间窗 JSON 文本；null = 不限时（caps.policies）
   }],
 
   "pending": [{                        // /authorize 的待确认请求；没有就是 []
@@ -207,10 +207,10 @@ window.AdminAPI = {
     }
   },
 
-  "caps": {                            // 可选：该端能力（App adapter 注入；NAS 缺省=full）
+  "caps": {                            // 可选：该端能力（NAS 返回；App adapter 注入）
     "users": "single", "sessions": "single", "settings": false,
     "localAccess": true,               // App：安全页显示"本机访问"卡片
-    "policies": true                   // App：令牌 / OAuth 抽屉显示策略与时间窗编辑器
+    "policies": true                   // 令牌 / OAuth 抽屉显示策略与时间窗编辑器
   },
 
   "csrf": "…"                          // 仅 NAS：写请求要回传的 CSRF token
@@ -223,7 +223,7 @@ window.AdminAPI = {
 `users[].display_name` → `display`；`sessions[].user_id` → `userId`；
 `security.sessionTtlMinutes` → `sessionTtlHours`（÷60，仅在没有 `sessionTtlHours` 时用）。
 
-策略与时间窗（`tokens[]` / `oauth[]` 的 `policy` / `window`，App 专属）：
+策略与时间窗（`tokens[]` / `oauth[]` 的 `policy` / `window`，`caps.policies`）：
 
 - 值是**JSON 文本**（也接受已解析的值，前端会序列化），`null` = 不限；空串等于 `null`。
 - `policy` 顶层只能是数组：`[]` = 全禁，`["hc_status"]` = 白名单，`[{"tool":…,"args":…}]` = 带参数规则。
@@ -233,7 +233,7 @@ window.AdminAPI = {
     `weekly` 与 `days`/`start`/`end` 互斥；`weekly` 存在时 `tz` 必填；每段 `start < end`（不跨午夜；跨夜拆两天）；
     同一天不许重叠/重复；全周 ≤64 段；`weekly:{}` = 每天全天。
   - `from`/`until`：两者都是 `YYYY-MM-DD` 时按窗口时区、含两端；都是带偏移的 ISO 时刻时 `from` 含、`until` 不含；两种不能混用。
-- 管理端是可视化编辑器（拖拽画布 + 按天手填 + 快捷添加）；页面做语法/时间/重叠/边界校验，规范化仍交给后端（App 的 `TimeWindow.canonical`）。NAS 没有 window 动作。
+- 管理端是可视化编辑器（拖拽画布 + 按天手填 + 快捷添加）；页面做语法/时间/重叠/边界校验；App 后端用 `TimeWindow.canonical` 规范化，NAS 用 `policy.window_description` 再校验后存 JSON 文本。
 - 显示：`null` 显示「不限（null）」；有效窗口显示摘要与只读时间轴；无法解析/无法用按天时段表示的窗口进入修复模式（原始 JSON 文本框），不静默改写。
 
 `security.sessionTtlHours` 的显示：`>= 1` 按小时（`168 小时`），`< 1` 按分钟（`0.083` → `5 分钟`）。
@@ -275,10 +275,10 @@ window.AdminAPI = {
 | `security.totp-rebind` | `{code}` | `{secret, uri}` | 先校验当前动态码，再换新密钥；App 同。 |
 | `security.totp-disable` | `{code}` | `{}` | 必须带当前 6 位动态码；App：`totp.disable`。 |
 | `settings.update` | `{sessionTtlHours?, maxFailedLogins?, lockoutMinutes?, requireTotp?, allowPasswordLogin?}` | `{changed: int}` | 只改 payload 里出现的字段。App：`security.set`（本机表单默认隐藏）。 |
-| `token.policy` | `{id, policy}` | `{}` | 写一层工具策略；`policy` 是 JSON 文本或 `null`（不限）。App 专属（`caps.policies`）：静态 key → `key.policy`，OAuth 令牌 → 令牌层的策略。 |
-| `token.window` | `{id, window}` | `{}` | 写一层时间窗；`window` 是 JSON 文本或 `null`（不限时）。App 专属（`caps.policies`）。 |
-| `oauth.policy` | `{id, policy}` | `{}` | 客户端层工具策略；`null` = 不限。App 专属（`caps.policies`）。 |
-| `oauth.window` | `{id, window}` | `{}` | 客户端层时间窗；`null` = 不限时。App 专属（`caps.policies`）。 |
+| `token.policy` | `{id, policy}` | `{}` | 写一层工具策略；`policy` 是 JSON 文本或 `null`（不限）。NAS 与 App（`caps.policies`）：NAS 改静态 key，App 还可改 OAuth 令牌层。 |
+| `token.window` | `{id, window}` | `{}` | 写一层时间窗；`window` 是 JSON 文本或 `null`（不限时）。NAS 与 App（`caps.policies`）。 |
+| `oauth.policy` | `{id, policy}` | `{}` | 客户端层工具策略；`null` = 不限。NAS 与 App（`caps.policies`）。 |
+| `oauth.window` | `{id, window}` | `{}` | 客户端层时间窗；`null` = 不限时。NAS 与 App（`caps.policies`）。 |
 | `local.require-auth` | `{enabled: bool}` | `{}` | 是否要求 Bearer。App 专属（`caps.localAccess`）：公网/隧道开着时拒绝 `enabled:false`。 |
 | `local.loopback` | `{enabled: bool}` | `{}` | 回环免鉴权开关。App 专属。 |
 | `local.confirm-clients` | `{enabled: bool}` | `{}` | 新 OAuth 客户端是否要管理员批准。App 专属。 |
@@ -290,8 +290,8 @@ window.AdminAPI = {
 其它约束：
 
 - 每个动作独立校验管理员门禁、同源、CSRF；全部写审计。
-- `local.*` 与 `token.policy` / `oauth.*` 策略动作是 **App 专属**：没有对应 `caps` 的端点（NAS）不会渲染入口；
-  NAS 收到这些名字可以直接返回 `ok:false`（不必实现）。
+- `local.*` 是 **App 专属**：没有 `caps.localAccess` 的端点（NAS）不会渲染入口；
+  `token.policy` / `token.window` / `oauth.policy` / `oauth.window` 两端都实现；NAS 的 `token.*` 只接受静态 key。
 - 新增动作必须先更新本文，并在 `admin-ui/app.js` 的 `handleAct` / `submitForm` 里接线；
   `scripts/admin-ui-smoke.mjs` 会挡住页面里出现未登记的 `data-act` / `data-form`。
 - 一次性的 `secret` 不能写日志、不能进审计 detail。
