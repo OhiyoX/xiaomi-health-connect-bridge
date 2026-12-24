@@ -91,7 +91,7 @@ class McpWebAdminActivity : AppCompatActivity(), AdminBridge.Host {
             openSession()
         } else {
             auditUnlockFailure("device_credential")
-            gateError("屏幕锁未通过")
+            gateError(getString(R.string.screen_consent_device_failed))
         }
     }
 
@@ -234,13 +234,13 @@ class McpWebAdminActivity : AppCompatActivity(), AdminBridge.Host {
                 error: WebResourceError,
             ) {
                 if (!request.isForMainFrame) return
-                showError("管理页加载失败：${error.description}")
+                showError(getString(R.string.screen_admin_page_load_failed, error.description))
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 // WebView 渲染进程崩了：整个管理页不能再信，直接上锁并关闭
                 lockNow()
-                toast("管理页渲染进程异常，已锁定")
+                toast(getString(R.string.screen_admin_render_crashed))
                 finish()
                 return true
             }
@@ -323,24 +323,25 @@ class McpWebAdminActivity : AppCompatActivity(), AdminBridge.Host {
 
     override fun stateJson(): JSONObject {
         if (!bridgeAttached || !AdminThrottle.isOpen(now())) {
-            return JSONObject().put("error", "管理会话已锁定，请重新解锁")
+            return JSONObject().put("error", getString(R.string.screen_admin_session_locked))
         }
-        val env = this.env ?: return JSONObject().put("error", "管理页还没就绪")
+        val env = this.env ?: return JSONObject().put("error", getString(R.string.screen_admin_not_ready))
         return AdminStateJson.build(store, config, env)
     }
 
     override fun actJson(name: String, payloadJson: String?): JSONObject {
         if (!bridgeAttached || !AdminThrottle.isOpen(now())) {
-            return JSONObject().put("ok", false).put("error", "管理会话已锁定，请重新解锁")
+            return JSONObject().put("ok", false).put("error", getString(R.string.screen_admin_session_locked))
         }
         val payload = if (payloadJson.isNullOrBlank()) {
             JSONObject()
         } else {
             runCatching { JSONObject(payloadJson) }.getOrElse {
-                return JSONObject().put("ok", false).put("error", "参数不合法")
+                return JSONObject().put("ok", false).put("error", getString(R.string.screen_admin_bad_params))
             }
         }
-        val actions = this.actions ?: return JSONObject().put("ok", false).put("error", "管理页还没就绪")
+        val actions = this.actions
+            ?: return JSONObject().put("ok", false).put("error", getString(R.string.screen_admin_not_ready))
         return actions.act(name, payload)
     }
 
@@ -384,14 +385,15 @@ class McpWebAdminActivity : AppCompatActivity(), AdminBridge.Host {
         findViewById<View>(R.id.gateBox).visibility = View.VISIBLE
         findViewById<View>(R.id.webBox).visibility = View.GONE
         val setup = AdminGate.needsSetup(config)
-        findViewById<TextView>(R.id.gateTitle).text = if (setup) "设置管理员密码" else "解锁 MCP 管理"
-        findViewById<TextView>(R.id.gateHint).text = if (setup) {
-            "第一次进入：先设一个管理员密码（至少 $MIN_PASSWORD 位）。它保护静态 key、客户端批准、工具策略与审计。"
-        } else {
-            "管理页可以发放静态 key、批准客户端、改策略与查看审计。先验证身份。"
-        }
+        findViewById<TextView>(R.id.gateTitle).text = getString(
+            if (setup) R.string.screen_admin_gate_setup_title else R.string.screen_admin_gate_unlock_title,
+        )
+        findViewById<TextView>(R.id.gateHint).text =
+            if (setup) getString(R.string.screen_admin_gate_setup_hint, MIN_PASSWORD)
+            else getString(R.string.screen_admin_gate_hint)
         findViewById<TextInputLayout>(R.id.gatePasswordWrap).hint =
-            if (setup) "管理员密码（至少 $MIN_PASSWORD 位）" else "管理员密码"
+            if (setup) getString(R.string.screen_admin_password_hint_setup, MIN_PASSWORD)
+            else getString(R.string.screen_admin_password_hint)
         findViewById<View>(R.id.gatePassword2Wrap).visibility = if (setup) View.VISIBLE else View.GONE
         findViewById<MaterialButton>(R.id.btnGateSetup).visibility = if (setup) View.VISIBLE else View.GONE
         findViewById<MaterialButton>(R.id.btnGateUnlock).visibility = if (setup) View.GONE else View.VISIBLE
@@ -407,8 +409,8 @@ class McpWebAdminActivity : AppCompatActivity(), AdminBridge.Host {
         val pw = text(R.id.gatePassword)
         val pw2 = text(R.id.gatePassword2)
         gateError(null)
-        if (pw.length < MIN_PASSWORD) return gateError("密码至少 $MIN_PASSWORD 位")
-        if (pw != pw2) return gateError("两次输入不一致")
+        if (pw.length < MIN_PASSWORD) return gateError(getString(R.string.screen_admin_password_too_short, MIN_PASSWORD))
+        if (pw != pw2) return gateError(getString(R.string.screen_admin_password_mismatch))
         setGateBusy(true)
         scope.launch {
             val hash = withContext(Dispatchers.Default) { AdminGate.hash(pw) }
@@ -416,17 +418,17 @@ class McpWebAdminActivity : AppCompatActivity(), AdminBridge.Host {
             audit("admin_password_set", "ok", "setup")
             setGateBusy(false)
             openSession()
-            toast("管理员密码已设置")
+            toast(getString(R.string.screen_admin_password_set))
         }
     }
 
     private fun doUnlock() {
         val at = now()
         val wait = AdminThrottle.lockedFor(at)
-        if (wait > 0) return gateError("尝试过多，请 ${(wait + 999) / 1000} 秒后再试")
+        if (wait > 0) return gateError(getString(R.string.screen_gate_too_many_try_again, ((wait + 999) / 1000).toInt()))
         val pw = text(R.id.gatePassword)
         gateError(null)
-        if (pw.isEmpty()) return gateError("请输入管理员密码")
+        if (pw.isEmpty()) return gateError(getString(R.string.screen_gate_enter_password))
         setGateBusy(true)
         val stored = config.adminPasswordHash
         scope.launch {
@@ -436,7 +438,8 @@ class McpWebAdminActivity : AppCompatActivity(), AdminBridge.Host {
                 val locked = AdminThrottle.failure(at)
                 auditUnlockFailure(if (locked) "locked" else "password")
                 return@launch gateError(
-                    if (locked) "尝试过多，已锁定 ${AdminGate.LOCK_SECONDS} 秒" else "密码不正确",
+                    if (locked) getString(R.string.screen_gate_locked_seconds, AdminGate.LOCK_SECONDS)
+                    else getString(R.string.screen_gate_wrong_password),
                 )
             }
             if (TotpSecret.enabled(this@McpWebAdminActivity)) {
@@ -448,8 +451,8 @@ class McpWebAdminActivity : AppCompatActivity(), AdminBridge.Host {
                     val locked = AdminThrottle.failure(now())
                     auditUnlockFailure(if (locked) "locked" else "totp")
                     return@launch gateError(
-                        if (locked) "动态码连续不正确，已锁定 ${AdminGate.LOCK_SECONDS} 秒"
-                        else "动态码不正确或已用过，请等下一个 30 秒",
+                        if (locked) getString(R.string.screen_gate_totp_locked_seconds, AdminGate.LOCK_SECONDS)
+                        else getString(R.string.screen_gate_totp_invalid),
                     )
                 }
             }
@@ -478,11 +481,14 @@ class McpWebAdminActivity : AppCompatActivity(), AdminBridge.Host {
 
     private fun requestDeviceCredential() {
         val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-        val intent = km.createConfirmDeviceCredentialIntent("解锁 MCP 管理", "验证身份后才能管理 MCP") ?: run {
-            gateError("这台设备没有锁屏")
+        val intent = km.createConfirmDeviceCredentialIntent(
+            getString(R.string.screen_admin_gate_unlock_title),
+            getString(R.string.screen_admin_device_desc),
+        ) ?: run {
+            gateError(getString(R.string.screen_gate_no_screen_lock))
             return
         }
-        runCatching { deviceUnlock.launch(intent) }.onFailure { gateError("无法打开屏幕锁") }
+        runCatching { deviceUnlock.launch(intent) }.onFailure { gateError(getString(R.string.screen_gate_cannot_open_lock)) }
     }
 
     private fun hasDeviceCredential(): Boolean =
@@ -521,7 +527,7 @@ class McpWebAdminActivity : AppCompatActivity(), AdminBridge.Host {
         web.postDelayed({
             if (seq == loadSeq && findViewById<View>(R.id.webLoading).visibility == View.VISIBLE) {
                 loadSeq++
-                showError("管理页加载超时，请点重试")
+                showError(getString(R.string.screen_admin_load_timeout))
             }
         }, LOAD_TIMEOUT_MS)
     }

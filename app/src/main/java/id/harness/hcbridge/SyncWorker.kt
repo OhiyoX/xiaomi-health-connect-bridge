@@ -201,8 +201,8 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             // 这里再写一遍会把失败原因盖掉——2026-10-18 平板那次就是因为被盖成 "ok-no-new"，
             // 外面只能看到一个“正常”的假象。
             SyncHistory.add(ctx, if (n > 0) "secondary" else "no_new", n, 0)
-            if (n == 0 && note.contains("失败")) {
-                notify("HC Bridge 副机同步失败", note.take(180))
+            if (n == 0 && SyncStatus.read(ctx)?.optString("state") == "secondary-failed") {
+                notify(ctx.getString(R.string.notify_secondary_failed_title), note.take(180))
             }
             return Result.success()
         }
@@ -212,13 +212,16 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             AppLog.log(ctx, "sync", "失败：未配置账号")
             // 早退也要落状态：否则面板只剩一句“云端未取到”，看不出是没登录（新装后就会撞上）
             writeStatusFile("no-account", 0, Prefs.lastTs(ctx))
-            notify("HC Bridge 未配置账号", "先在 Termux 里执行 hc-bridge-bootstrap 导入小米账号凭据")
+            notify(
+                ctx.getString(R.string.notify_no_account_title),
+                ctx.getString(R.string.notify_no_account_body)
+            )
             return Result.failure()
         }
 
         val status = HealthConnectClient.getSdkStatus(ctx)
         if (status != HealthConnectClient.SDK_AVAILABLE) {
-            return retryOrFail("Health Connect 不可用（$status）")
+            return retryOrFail(ctx.getString(R.string.notify_status_hc_unavailable, status))
         }
         val client = HealthConnectClient.getOrCreate(ctx)
 
@@ -226,12 +229,19 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         val granted = runCatching { client.permissionController.getGrantedPermissions() }.getOrElse { emptySet() }
         val need = HcPermissions.core
         if (!granted.containsAll(need)) {
-            val msg = "HC 心率读写权限被回收（granted=${need.count { it in granted }}/${need.size}）"
+            val msg = ctx.getString(
+                R.string.notify_status_hr_perm_revoked,
+                need.count { it in granted }, need.size
+            )
             Prefs.setStatus(ctx, msg)
             AppLog.log(ctx, "sync", "失败：$msg")
             SyncHistory.add(ctx, "no_permission", 0, 0, "", msg)
             // 通知点进去就能恢复（FixActivity 里一次点击请求权限）
-            notify("HC 权限需要恢复", "$msg —— 点这里恢复（一次授权，随后自动续跑）", FixActivity::class.java)
+            notify(
+                ctx.getString(R.string.notify_perm_title),
+                ctx.getString(R.string.notify_perm_body, msg),
+                FixActivity::class.java
+            )
             writeStatusFile(msg, 0, Prefs.lastTs(ctx))
             return retryOrFail(msg)
         }
@@ -240,16 +250,16 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         //    外面看还是 ok-no-new。所以这里必须把它当“待处理”报出来，不能吞。
         val missOther = HcPermissions.missing(granted)
         if (missOther.isNotEmpty()) {
-            val desc = HcPermissions.describe(missOther)
+            val desc = ctx.hcPermissionsDescribe(missOther)
             val nowS = System.currentTimeMillis() / 1000
-            Prefs.setStatus(ctx, "权限缺 ${missOther.size} 项：$desc（这几类会写不进 HC）")
+            Prefs.setStatus(ctx, ctx.getString(R.string.notify_status_perm_missing, missOther.size, desc))
             AppLog.log(ctx, "perm", "HC 权限缺 ${missOther.size} 项：$desc")
             SyncHistory.add(ctx, "partial_permission", 0, 0, "", desc)
             if (nowS - Prefs.permNotifiedAt(ctx) > PERM_NOTIFY_GAP_S) {
                 Prefs.setPermNotifiedAt(ctx, nowS)
                 notify(
-                    "HC 权限缺 ${missOther.size} 项",
-                    "$desc —— 缺的这几类数据写不进去（睡眠/步数/血氧等）。点这里一次授权，随后自动补写",
+                    ctx.getString(R.string.notify_perm_missing_title, missOther.size),
+                    ctx.getString(R.string.notify_perm_missing_body, desc),
                     FixActivity::class.java
                 )
             }
@@ -262,7 +272,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 val (ds, dk, dd) = HcWriter.cleanupDuplicateActivity(
                     client, cleanActivityDays.toLong(), ctx.packageName
                 )
-                val s = "activity-cleanup：删步数 $ds 条 / 卡路里 $dk 条（重复天 ${dd}）"
+                val s = ctx.getString(R.string.notify_status_activity_cleanup, ds, dk, dd)
                 Prefs.setStatus(ctx, s)
                 AppLog.log(ctx, "activity-cleanup", s)
                 SyncHistory.add(ctx, "activity_cleanup", ds + dk, 0, "${cleanActivityDays}d")
@@ -286,16 +296,22 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 "android.permission.health.WRITE_SLEEP"
             )
             if (!granted.containsAll(needSleep)) {
-                val msg = "睡眠去重需要 HC 睡眠读写权限（granted=${needSleep.count { it in granted }}/2）"
+                val msg = ctx.getString(
+                    R.string.notify_status_sleep_cleanup_perm, needSleep.count { it in granted }
+                )
                 Prefs.setStatus(ctx, msg)
                 AppLog.log(ctx, "sleep-cleanup", "失败：$msg")
                 writeStatusFile("sleep-cleanup-failed", 0, Prefs.lastTs(ctx))
-                notify("HC 睡眠权限需要恢复", "$msg —— 点这里恢复", FixActivity::class.java)
+                notify(
+                    ctx.getString(R.string.notify_sleep_perm_title),
+                    ctx.getString(R.string.notify_perm_restore_body, msg),
+                    FixActivity::class.java
+                )
                 return retryOrFail(msg)
             }
             return try {
                 val r = HcWriter.cleanupSleepDuplicates(client, cleanupDays.toLong(), ctx.packageName)
-                val s = "sleep-cleanup：删除 ${r.deleted} 条重复睡眠（窗口 ${cleanupDays}d）"
+                val s = ctx.getString(R.string.notify_status_sleep_cleanup_done, r.deleted, cleanupDays)
                 Prefs.setStatus(ctx, s)
                 AppLog.log(ctx, "sleep-cleanup", s)
                 SyncHistory.add(ctx, "sleep_cleanup", 0, r.deleted, "${cleanupDays}d")
@@ -388,8 +404,10 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                     )
                 }
                 val ex = HcWriter.insertBodyExtras(client, extras, zone)
-                val summary = "weight-import：云端 ${raw.size} 条 → 体重 $n / 体脂 $nf / " +
-                    "体成分 ${ex.filterValues { it > 0 }}（窗口 ${weightImportDays}d）"
+                val summary = ctx.getString(
+                    R.string.notify_status_weight_import,
+                    raw.size, n, nf, ex.filterValues { it > 0 }.toString(), weightImportDays
+                )
                 Prefs.setStatus(ctx, summary)
                 AppLog.log(ctx, "weight-import", summary)
                 SyncHistory.add(ctx, "weight_import", n + nf, 0, "${weightImportDays}d")
@@ -425,7 +443,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                     cursor = sliceEnd + 1
                     kotlinx.coroutines.delay(300)
                 }
-                val summary = "sleep-extras：云端 $nights 晚 → 呼吸率 $rr / HRV $hrv（窗口 ${sleepExtrasDays}d）"
+                val summary = ctx.getString(R.string.notify_status_sleep_extras, nights, rr, hrv, sleepExtrasDays)
                 Prefs.setStatus(ctx, summary)
                 AppLog.log(ctx, "sleep-extras", summary)
                 SyncHistory.add(ctx, "sleep_extras", rr + hrv, 0, "${sleepExtrasDays}d")
@@ -449,7 +467,10 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                             onProgress = { done, total ->
                                 if (done % 2000 < 400) {
                                     writeStatusFile(
-                                        "backfilling ${totalSamples + done} 采样 / ${totalRecords + done} 记录（窗口 ${backfillDays}d）",
+                                        ctx.getString(
+                                            R.string.notify_backfill_progress,
+                                            totalSamples + done, totalRecords + done, backfillDays
+                                        ),
                                         totalSamples + done, maxOf(maxSeen, slice.last().first)
                                     )
                                 }
@@ -468,7 +489,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 }
                 Prefs.setLastTs(ctx, maxSeen)
                 Prefs.setFails(ctx, 0)
-                Prefs.setStatus(ctx, "ok-backfill: $totalSamples 采样 / $totalRecords 记录")
+                Prefs.setStatus(ctx, ctx.getString(R.string.notify_status_backfill_done, totalSamples, totalRecords))
                 AppLog.log(ctx, "backfill", "完成：$totalSamples 采样 / $totalRecords 记录（窗口 ${backfillDays}d）")
                 SyncHistory.add(ctx, "backfill", totalSamples, totalRecords, "${backfillDays}d")
                 writeStatusFile("ok-backfill ${backfillDays}d", totalSamples, maxSeen)
@@ -498,7 +519,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             val fresh = raw.filter { it.first > last }
             if (fresh.isEmpty()) {
                 Prefs.setFails(ctx, 0)
-                Prefs.setStatus(ctx, "ok: 无新采样（窗口拉回 ${raw.size} 条）")
+                Prefs.setStatus(ctx, ctx.getString(R.string.notify_status_no_new, raw.size))
                 AppLog.log(ctx, "sync", "无新采样（拉回 ${raw.size} 条，last=${last}）")
                 val seen = HashMap<String, Long>()
                 raw.lastOrNull()?.let { seen["heart_rate"] = it.first }
@@ -520,7 +541,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             val maxT = fresh.last().first
             Prefs.setLastTs(ctx, maxOf(last, maxT))
             Prefs.setFails(ctx, 0)
-            Prefs.setStatus(ctx, "ok: 写入 $n 采样 / $recs 记录（新 ${fresh.size}）")
+            Prefs.setStatus(ctx, ctx.getString(R.string.notify_status_written, n, recs, fresh.size))
             val seen = HashMap<String, Long>()
             raw.lastOrNull()?.let { seen["heart_rate"] = it.first }
             val other = syncOtherTypes(client, session, from, now, forceGap, gapDays, seen)
@@ -537,8 +558,8 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             AppLog.log(ctx, "sync", "登录态失效：${e.message}")
             SyncHistory.add(ctx, "auth_failed", 0, 0, "", e.message ?: "")
             notify(
-                "小米账号需要重新登录",
-                "登录态失效：${e.message}。点这里显示二维码，扫码即恢复（不用终端）",
+                ctx.getString(R.string.notify_relogin_title),
+                ctx.getString(R.string.notify_relogin_body, e.message ?: ""),
                 LoginActivity::class.java
             )
             writeStatusFile("auth-failed", 0, last)
@@ -872,27 +893,32 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         val mgr = ctx.getSystemService(NotificationManager::class.java) ?: return
         if (mgr.getNotificationChannel(CHANNEL) == null) {
             mgr.createNotificationChannel(
-                NotificationChannel(CHANNEL, "HC 同步", NotificationManager.IMPORTANCE_DEFAULT)
+                NotificationChannel(
+                    CHANNEL, ctx.getString(R.string.notify_channel_sync), NotificationManager.IMPORTANCE_DEFAULT
+                )
             )
         }
-        val what = stale.joinToString("、") { k ->
+        val what = stale.joinToString(ctx.getString(R.string.notify_list_sep)) { k ->
             when (k) {
-                UpstreamFreshness.SLEEP -> "睡眠没落库"
-                UpstreamFreshness.CLOUD_EMPTY -> "云端整段没数据"
-                UpstreamFreshness.HEART_RATE ->
-                    "心率停在 ${UpstreamFreshness.ageText(probe.nowS - probe.lastHrTs)}前"
-                UpstreamFreshness.STEPS ->
-                    "步数停在 ${UpstreamFreshness.ageText(probe.nowS - probe.lastStepsTs)}前"
-                UpstreamFreshness.SPO2 ->
-                    "血氧停在 ${UpstreamFreshness.ageText(probe.nowS - probe.lastSpo2Ts)}前"
+                UpstreamFreshness.SLEEP -> ctx.getString(R.string.notify_stale_sleep)
+                UpstreamFreshness.CLOUD_EMPTY -> ctx.getString(R.string.notify_stale_cloud_empty)
+                UpstreamFreshness.HEART_RATE -> ctx.getString(
+                    R.string.notify_stale_hr, UpstreamFreshness.ageText(probe.nowS - probe.lastHrTs)
+                )
+                UpstreamFreshness.STEPS -> ctx.getString(
+                    R.string.notify_stale_steps, UpstreamFreshness.ageText(probe.nowS - probe.lastStepsTs)
+                )
+                UpstreamFreshness.SPO2 -> ctx.getString(
+                    R.string.notify_stale_spo2, UpstreamFreshness.ageText(probe.nowS - probe.lastSpo2Ts)
+                )
                 else -> UpstreamFreshness.label(k)
             }
         }
-        val body = buildString {
-            append("桥已主动催过小米运动健康（")
-            append(if (kickSummary.isEmpty()) "无记录" else kickSummary)
-            append("），还是：$what。\n点这里打开小米运动健康（或点「唤醒」再催一次）。")
-        }
+        val body = ctx.getString(
+            R.string.notify_upstream_body,
+            if (kickSummary.isEmpty()) ctx.getString(R.string.notify_kick_no_record) else kickSummary,
+            what
+        )
         val open = UpstreamKick.miLaunchIntent(ctx)
             ?: android.content.Intent(ctx, MainActivity::class.java)
         val pi = android.app.PendingIntent.getActivity(
@@ -906,11 +932,14 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         )
         val builder = android.app.Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("小米运动健康没同步（$what）")
+            .setContentTitle(ctx.getString(R.string.notify_upstream_title, what))
             .setContentText(body.lineSequence().first())
             .setStyle(android.app.Notification.BigTextStyle().bigText(body))
             .setContentIntent(pi)
-            .addAction(android.app.Notification.Action.Builder(null, "唤醒", wake).build())
+            .addAction(
+                android.app.Notification.Action.Builder(null, ctx.getString(R.string.notify_action_wake), wake)
+                    .build()
+            )
             .setAutoCancel(true)
         runCatching { mgr.notify(NOTIF_ID, builder.build()) }
         AppLog.log(ctx, "upstream", "发提醒：$what")
@@ -999,7 +1028,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         val fails = Prefs.fails(applicationContext) + 1
         Prefs.setFails(applicationContext, fails)
         if (fails >= 3) {
-            notify("HC 心率同步连续失败 $fails 次", msg)
+            notify(applicationContext.getString(R.string.notify_fail_title, fails), msg)
         }
         return Result.retry()
     }
@@ -1008,7 +1037,11 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         val mgr = applicationContext.getSystemService(NotificationManager::class.java) ?: return
         if (mgr.getNotificationChannel(CHANNEL) == null) {
             mgr.createNotificationChannel(
-                NotificationChannel(CHANNEL, "HC 同步", NotificationManager.IMPORTANCE_DEFAULT)
+                NotificationChannel(
+                    CHANNEL,
+                    applicationContext.getString(R.string.notify_channel_sync),
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
             )
         }
         val builder = android.app.Notification.Builder(applicationContext, CHANNEL)

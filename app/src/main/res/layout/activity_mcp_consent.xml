@@ -17,7 +17,7 @@
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         app:navigationIcon="@drawable/ic_arrow_back"
-        app:title="授权请求" />
+        app:title="@string/title_consent" />
 
     <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
@@ -46,7 +46,7 @@
                     android:id="@+id/consentGateTitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="先验证管理员身份"
+                    android:text="@string/consent_gate_title"
                     android:textAppearance="?attr/textAppearanceTitleLarge" />
 
                 <TextView
@@ -54,7 +54,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="允许/拒绝授权会发放令牌，只有管理员能点。"
+                    android:text="@string/consent_gate_hint"
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -64,7 +64,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
-                    android:hint="管理员密码"
+                    android:hint="@string/hint_admin_password"
                     app:endIconMode="password_toggle">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -82,7 +82,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:hint="动态码（6 位）"
+                    android:hint="@string/hint_totp"
                     android:visibility="gone">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -109,14 +109,14 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:text="解锁" />
+                    android:text="@string/action_unlock" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnConsentDevice"
                     style="@style/Widget.Material3.Button.TextButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="用屏幕锁解锁"
+                    android:text="@string/action_device_unlock"
                     android:visibility="gone" />
             </LinearLayout>
 
@@ -132,7 +132,7 @@
                     android:id="@+id/consentTitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="授权请求"
+                    android:text="@string/title_consent"
                     android:textAppearance="?attr/textAppearanceTitleLarge" />
 
                 <TextView
@@ -147,7 +147,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:text="只批准你自己发起的客户端；不要替别人点允许，也不要把授权链接转发给别人。"
+                    android:text="@string/consent_warning"
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorError" />
 
@@ -162,7 +162,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="允许" />
+                        android:text="@string/action_allow" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnConsentDeny"
@@ -171,7 +171,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"
                         android:layout_weight="1"
-                        android:text="拒绝" />
+                        android:text="@string/action_deny" />
                 </LinearLayout>
 
                 <TextView
@@ -188,7 +188,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="打开 MCP 管理" />
+                    android:text="@string/action_open_mcp_admin" />
             </LinearLayout>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>

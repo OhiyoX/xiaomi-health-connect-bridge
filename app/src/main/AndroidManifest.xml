@@ -68,8 +68,9 @@
         android:name=".App"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="HC Bridge"
+        android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
+        android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.HCBridge">
 
@@ -105,17 +106,17 @@
         <activity
             android:name=".FixActivity"
             android:exported="true"
-            android:label="恢复 HC 权限"
+            android:label="@string/title_fix_permissions"
             android:excludeFromRecents="true" />
         <activity
             android:name=".LoginActivity"
             android:exported="true"
-            android:label="重新登录小米账号"
+            android:label="@string/title_relogin"
             android:excludeFromRecents="true" />
         <activity
             android:name=".WebLoginActivity"
             android:exported="false"
-            android:label="账号密码登录"
+            android:label="@string/title_password_login"
             android:excludeFromRecents="true" />
 
         <!-- 开机 / 升级后自愈重排 -->
@@ -132,7 +133,7 @@
         <activity
             android:name=".RationaleActivity"
             android:exported="true"
-            android:label="HC Bridge 权限说明">
+            android:label="@string/title_rationale">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
                 <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
@@ -142,7 +143,7 @@
         <activity
             android:name=".McpConsentActivity"
             android:exported="true"
-            android:label="授权请求"
+            android:label="@string/title_consent"
             android:excludeFromRecents="true">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -159,19 +160,29 @@
         <activity
             android:name=".McpWebAdminActivity"
             android:exported="false"
-            android:label="MCP 管理"
+            android:label="@string/title_mcp_admin"
             android:excludeFromRecents="true" />
 
         <!-- 原生管理页：隐藏回退（settings.adminUiMode = native 时才进得去） -->
         <activity
             android:name=".McpAdminActivity"
             android:exported="false"
-            android:label="MCP 管理"
+            android:label="@string/title_mcp_admin"
             android:excludeFromRecents="true" />
 
         <activity
             android:name=".MetricDetailActivity"
             android:exported="false"
             android:theme="@style/Theme.HCBridge" />
+
+        <!-- Per-app language storage for Android 12 and lower (AppCompat standard) -->
+        <service
+            android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
+            android:enabled="false"
+            android:exported="false">
+            <meta-data
+                android:name="autoStoreLocales"
+                android:value="true" />
+        </service>
     </application>
 </manifest>

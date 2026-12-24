@@ -16,8 +16,7 @@ class RationaleActivity : Activity() {
         val tv = TextView(this)
         tv.setPadding(40, 120, 40, 40)
         tv.textSize = 15f
-        tv.text = "HC Bridge 读取你的健康数据（步数/距离/卡路里/心率/睡眠/血氧/呼吸率/体重），" +
-            "只写成本地 JSON 到 /sdcard/Download/hc-bridge/，供 Termux 侧脚本读取，不上传任何服务器。"
+        tv.text = getString(R.string.screen_rationale_text)
         setContentView(tv)
     }
 }

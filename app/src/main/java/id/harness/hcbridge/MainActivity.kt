@@ -9,6 +9,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
 import com.google.android.material.navigation.NavigationBarView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
@@ -90,7 +92,7 @@ class MainActivity : AppCompatActivity() {
         topBar.setOnMenuItemClickListener { item ->
             if (item.itemId == R.id.action_refresh) {
                 SyncWorker.runNow(this@MainActivity)
-                toast("已排队同步")
+                toast(getString(R.string.toast_sync_queued))
                 scope.launch { load(deep = current != R.id.nav_overview) }
                 true
             } else false
@@ -109,11 +111,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun show(id: Int) {
         current = id
-        topBar.title = when (id) {
-            R.id.nav_data -> "数据"
-            R.id.nav_settings -> "设置"
-            else -> "概览"
-        }
+        topBar.title = getString(when (id) {
+            R.id.nav_data -> R.string.nav_data
+            R.id.nav_settings -> R.string.nav_settings
+            else -> R.string.nav_overview
+        })
         overview.visibility = if (id == R.id.nav_overview) View.VISIBLE else View.GONE
         data.visibility = if (id == R.id.nav_data) View.VISIBLE else View.GONE
         settings.visibility = if (id == R.id.nav_settings) View.VISIBLE else View.GONE
@@ -145,10 +147,10 @@ class MainActivity : AppCompatActivity() {
         }
         overview.findViewById<View>(R.id.cardToday).setOnClickListener { nav.selectedItemId = R.id.nav_data }
         overview.findViewById<View>(R.id.btnSync).setOnClickListener {
-            SyncWorker.runNow(this); toast("已排队同步"); scope.launch { load() }
+            SyncWorker.runNow(this); toast(getString(R.string.toast_sync_queued)); scope.launch { load() }
         }
         overview.findViewById<View>(R.id.btnDump).setOnClickListener {
-            DumpWorker.runNow(this); toast("已排队读取")
+            DumpWorker.runNow(this); toast(getString(R.string.toast_dump_queued))
         }
     }
 
@@ -175,44 +177,57 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderOverview(s: Snapshot) {
         val remoteBad = s.remote?.let { !it.reachable || it.code >= 500 } ?: true
-        val lagMin = if (s.cloudMaxTs > 0 && s.lastWriteTs > 0) (s.cloudMaxTs - s.lastWriteTs) / 60 else 0
+        val secondary = Prefs.role(this) == "secondary"
+        // 副机不写云端，max_ts/last_ts 是主机的口径，拿它算落后会报出假问题。
+        val lagMin = if (!secondary && s.cloudMaxTs > 0 && s.lastWriteTs > 0) (s.cloudMaxTs - s.lastWriteTs) / 60 else 0
 
         needsBox.removeAllViews()
         var issues = 0
-        if (!s.hcOk) { issues++; need("Health Connect 不可用") }
+        if (!s.hcOk) { issues++; need(getString(R.string.needs_hc_unavailable)) }
         if (s.missingPerms > 0) {
             issues++
-            need("HC 权限缺 ${s.missingPerms} 项", "恢复") { startActivity(Intent(this, FixActivity::class.java)) }
+            need(getString(R.string.needs_hc_permissions, s.missingPerms), getString(R.string.need_action_restore)) {
+                startActivity(Intent(this, FixActivity::class.java))
+            }
         }
         // 副机从自建服务拉数据，不需要小米账号
         if (!s.hasCreds && Prefs.role(this) == "primary") {
             issues++
-            need("小米账号未配置", "登录") { startActivity(Intent(this, LoginActivity::class.java)) }
+            need(getString(R.string.needs_xiaomi_unconfigured), getString(R.string.need_action_login)) {
+                startActivity(Intent(this, LoginActivity::class.java))
+            }
         }
-        if (remoteBad) { issues++; need("远端服务不可达", "重试") { scope.launch { load() } } }
+        if (remoteBad) {
+            issues++; need(getString(R.string.needs_remote_unreachable), getString(R.string.need_action_retry)) {
+                scope.launch { load() }
+            }
+        }
         if (lagMin > 30) {
             issues++
-            need("本机落后云端 $lagMin 分钟", "同步") { SyncWorker.runNow(this); toast("已排队同步") }
+            need(getString(R.string.needs_behind_cloud, lagMin), getString(R.string.need_action_sync)) {
+                SyncWorker.runNow(this); toast(getString(R.string.toast_sync_queued))
+            }
         }
         // 上游（小米运动健康）自己没同步：桥已经催过但数据还没到 —— 给人一个一键唤醒
         val upStale = Prefs.upstreamStale(this)
         if (upStale.isNotEmpty()) {
             issues++
-            need("小米运动健康未同步（${id.harness.hcbridge.logic.UpstreamFreshness.labels(upStale)}）", "唤醒") {
+            need(getString(R.string.needs_upstream_stale, upstreamLabels(upStale)), getString(R.string.need_action_wake)) {
                 SyncWorker.runKick(this)
-                toast("已在后台唤醒小米运动健康，稍后自动补拉")
+                toast(getString(R.string.toast_upstream_kicked))
             }
         }
         if (issues == 0) {
             needsBox.addView(TextView(this).apply {
-                text = "无"
+                text = getString(R.string.needs_none)
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTextColor(color(com.google.android.material.R.attr.colorOnSurfaceVariant))
                 setPadding(0, dp(4), 0, 0)
             })
         }
 
-        statusChip.text = if (issues == 0) "正常" else "$issues 项待处理"
+        statusChip.text = if (issues == 0) getString(R.string.chip_status_ok)
+        else getString(R.string.chip_status_issues, issues)
         val bg = if (issues == 0) com.google.android.material.R.attr.colorPrimaryContainer
         else com.google.android.material.R.attr.colorErrorContainer
         val fg = if (issues == 0) com.google.android.material.R.attr.colorOnPrimaryContainer
@@ -220,35 +235,39 @@ class MainActivity : AppCompatActivity() {
         statusChip.chipBackgroundColor = android.content.res.ColorStateList.valueOf(statusChip.color(bg))
         statusChip.setTextColor(statusChip.color(fg))
 
-        spark.setData(s.hr, spark.m3("colorPrimary"))
-        spark.setTooltipColors(spark.m3("colorInverseSurface"))
+        spark.setData(s.hr, MetricStyle.accent(spark, "heart_rate"))
+        spark.setLabelColor(MetricStyle.label(spark, "heart_rate"))
         val ovTip = overview.findViewById<TextView>(R.id.ovTip)
-        styleTooltip(ovTip, MetricStyle.onContainer(overview, "heart_rate"), MetricStyle.container(overview, "heart_rate"))
+        styleTooltip(ovTip, ovTip.m3("colorInverseSurface"), ovTip.m3("colorInverseOnSurface"))
         spark.onSelect = { t ->
             ovTip.text = t
             ovTip.visibility = if (t == null) View.INVISIBLE else View.VISIBLE
         }
         spark.visibility = if (s.hr.size >= 2) View.VISIBLE else View.GONE
-        sparkCaption.text = if (s.hr.isEmpty()) "近 24 小时心率 · 暂无数据"
-        else "近 24 小时心率 · 最新 ${s.hr.last().second} bpm · ${s.hr.size} 采样"
+        sparkCaption.text = if (s.hr.isEmpty()) getString(R.string.spark_caption_empty)
+        else getString(R.string.spark_caption, s.hr.last().second, s.hr.size)
 
         todaySteps.text = if (s.steps > 0) "%,d".format(s.steps) else "—"
         todaySleep.text = hhmm(s.sleepMin)
         todayHr.text = s.hrAvg?.toString() ?: "—"
 
         // 副机（平板）不该显示“云端”那行——它根本没有云端凭据，显示的是主机的字段。
-        syncLine.text = "同步  " + if (Prefs.role(this) == "secondary") {
+        syncLine.text = if (secondary) {
             val hint = s.status?.optString("hint").orEmpty()
             when {
-                hint.isNotBlank() -> "副机失败：$hint"
-                s.status == null -> "副机未同步过（等待从服务端拉取）"
-                else -> "副机 ← 服务端 · ${ts(s.status.optLong("at_ts", s.lastWriteTs))} · 本次 ${s.status.optInt("count", 0)} 条"
+                hint.isNotBlank() -> getString(R.string.sync_secondary_failed, hint)
+                s.status == null -> getString(R.string.sync_secondary_never)
+                else -> getString(
+                    R.string.sync_secondary_ok,
+                    ts(s.status.optLong("at_ts", s.lastWriteTs)),
+                    s.status.optInt("count", 0),
+                )
             }
         } else when {
             s.cloudMaxTs == 0L -> s.status?.optString("state")?.takeIf { it.isNotBlank() }
-                ?.let { "云端未取到 · $it" } ?: "云端未取到"
-            s.lastWriteTs == 0L -> "云端 ${ts(s.cloudMaxTs)} · 本机未写入"
-            else -> "云端 ${ts(s.cloudMaxTs)} · 差 ${lagMin}m · 失败 ${s.fails} 次"
+                ?.let { getString(R.string.sync_cloud_none_known, it) } ?: getString(R.string.sync_cloud_none)
+            s.lastWriteTs == 0L -> getString(R.string.sync_cloud_not_written, ts(s.cloudMaxTs))
+            else -> getString(R.string.sync_cloud_ok, ts(s.cloudMaxTs), lagMin, s.fails)
         }
     }
 
@@ -279,11 +298,11 @@ class MainActivity : AppCompatActivity() {
         data.findViewById<View>(R.id.stepsChart)?.setOnClickListener { open("steps") }
         data.findViewById<View>(R.id.bodyChart)?.setOnClickListener { open("body") }
 
-        data.findViewById<View>(R.id.cardHr).setOnClickListener { open("heart_rate") }
-        data.findViewById<View>(R.id.cardSleep).setOnClickListener { open("sleep") }
-        data.findViewById<View>(R.id.cardSpo2).setOnClickListener { open("spo2") }
-        data.findViewById<View>(R.id.cardSteps).setOnClickListener { open("steps") }
-        data.findViewById<View>(R.id.cardBody).setOnClickListener { open("body") }
+        data.findViewById<View>(R.id.cardHr)?.setOnClickListener { open("heart_rate") }
+        data.findViewById<View>(R.id.cardSleep)?.setOnClickListener { open("sleep") }
+        data.findViewById<View>(R.id.cardSpo2)?.setOnClickListener { open("spo2") }
+        data.findViewById<View>(R.id.cardSteps)?.setOnClickListener { open("steps") }
+        data.findViewById<View>(R.id.cardBody)?.setOnClickListener { open("body") }
     }
 
     private fun open(metric: String) {
@@ -298,13 +317,12 @@ class MainActivity : AppCompatActivity() {
 
 
 
-    /** 用官方容器角色区分四类指标（role 配对，不自造色值）。 */
-    private fun tintCard(cardId: Int, textIds: List<Int>, metric: String) {
+    /** 卡片统一中性容器（colorSurfaceContainer）；数值 onSurface，副文 onSurfaceVariant。 */
+    private fun tintCard(cardId: Int, valueId: Int, subId: Int, metric: String) {
         val card = data.findViewById<com.google.android.material.card.MaterialCardView>(cardId)
-        val bg = MetricStyle.container(card, metric)
-        val fg = MetricStyle.onContainer(card, metric)
-        card.setCardBackgroundColor(bg)
-        for (id in textIds) data.findViewById<TextView>(id).setTextColor(fg)
+        card.setCardBackgroundColor(MetricStyle.container(card, metric))
+        data.findViewById<TextView>(valueId).setTextColor(MetricStyle.onContainer(card, metric))
+        data.findViewById<TextView>(subId).setTextColor(card.m3("colorOnSurfaceVariant"))
     }
 
     private val cardIds = mapOf(
@@ -312,10 +330,19 @@ class MainActivity : AppCompatActivity() {
         "spo2" to R.id.cardSpo2, "sleep" to R.id.cardSleep,
         "body" to R.id.cardBody,
     )
-    private val cardNames = mapOf(
-        "steps" to "步数", "hr" to "心率", "spo2" to "血氧",
-        "sleep" to "睡眠", "body" to "体成分"
-    )
+    /** 上游过期项的本地化名称（`UpstreamFreshness` 的 label 是中文日志/状态用）。 */
+    private fun upstreamLabels(keys: List<String>): String =
+        keys.joinToString(getString(R.string.upstream_separator)) { k ->
+            val res = when (k) {
+                id.harness.hcbridge.logic.UpstreamFreshness.SLEEP -> R.string.upstream_sleep
+                id.harness.hcbridge.logic.UpstreamFreshness.HEART_RATE -> R.string.upstream_heart_rate
+                id.harness.hcbridge.logic.UpstreamFreshness.STEPS -> R.string.upstream_steps
+                id.harness.hcbridge.logic.UpstreamFreshness.SPO2 -> R.string.upstream_spo2
+                id.harness.hcbridge.logic.UpstreamFreshness.CLOUD_EMPTY -> R.string.upstream_cloud_empty
+                else -> 0
+            }
+            if (res != 0) getString(res) else k
+        }
 
     /** 按 Prefs 里的顺序重排四张卡（长按可调）。 */
     private fun applyCardOrder() {
@@ -327,84 +354,87 @@ class MainActivity : AppCompatActivity() {
 
 
     private fun renderData(s: Snapshot) {
-        dataSub.text = if (s.missingPerms > 0) "缺 ${s.missingPerms} 项 HC 权限 · 去设置→恢复权限"
-        else "本机 Health Connect · 近 30 天心率 ${s.hcRecords} 条"
+        dataSub.text = if (s.missingPerms > 0) getString(R.string.data_sub_missing_perms, s.missingPerms)
+        else getString(R.string.data_sub_local, s.hcRecords)
 
-        data.findViewById<TextView>(R.id.hrValue).text =
-            "心率 " + (s.hr.lastOrNull()?.second?.let { "$it bpm" } ?: "—")
+        data.findViewById<TextView>(R.id.hrValue).text = getString(R.string.hr_value,
+            s.hr.lastOrNull()?.second?.let { "$it bpm" } ?: "—")
         data.findViewById<TextView>(R.id.hrSub).text =
-            if (s.hrAvg != null) "今日均 ${s.hrAvg} · 低 ${s.hrMin ?: "—"} / 高 ${s.hrMax ?: "—"} · 近 24h ${s.hr.size} 采样"
-            else "近 24h ${s.hr.size} 采样"
+            if (s.hrAvg != null) getString(R.string.hr_sub_avg, s.hrAvg.toString(), s.hrMin?.toString() ?: "—", s.hrMax?.toString() ?: "—", s.hr.size)
+            else getString(R.string.hr_sub_samples, s.hr.size)
 
-        data.findViewById<TextView>(R.id.sleepValue).text = "睡眠 " + hhmm(s.sleepMin)
+        data.findViewById<TextView>(R.id.sleepValue).text = getString(R.string.sleep_value, hhmm(s.sleepMin))
         val stageLine = s.nightStages?.takeIf { it.hasData }?.let { st ->
-            " · " + st.rows.joinToString(" ") { "${it.name}${it.minutes}m" }
+            " · " + st.rows.joinToString(" ") { getString(R.string.detail_stage_line_short, stageName(it.stage), it.minutes) }
         } ?: ""
         data.findViewById<TextView>(R.id.sleepSub).text =
             if (s.sleepWeek.isNotEmpty())
-                "近 ${s.sleepWeek.map { it.label }.distinct().size} 晚 · ${s.sleepWeek.size} 段$stageLine"
-            else "近 7 天无记录"
+                getString(R.string.sleep_sub_nights, s.sleepWeek.map { it.label }.distinct().size, s.sleepWeek.size, stageLine)
+            else getString(R.string.sleep_sub_no_data)
 
         val spo2Last = s.spo2.lastOrNull()
         data.findViewById<TextView>(R.id.spo2Value).text =
-            "血氧 " + (spo2Last?.let { "%.0f%%".format(it) } ?: "—")
+            getString(R.string.spo2_value, spo2Last?.let { "%.0f%%".format(it) } ?: "—")
         data.findViewById<TextView>(R.id.spo2Sub).text =
-            if (s.spo2.isEmpty()) "近 24h 无样本"
+            if (s.spo2.isEmpty()) getString(R.string.spo2_sub_no_samples)
             else {
                 val sorted = s.spo2.sorted()
                 val base = sorted[sorted.size / 2]
                 val dips = s.spo2.count { it <= base - 3.0 }
-                "近 24h ${s.spo2.size} 样本 · 最低 ${"%.0f".format(s.spo2.min())}% · 掉点 $dips"
+                getString(R.string.spo2_sub, s.spo2.size, "%.0f".format(s.spo2.min()), dips)
             }
 
         data.findViewById<TextView>(R.id.stepsValue).text =
-            "步数 " + if (s.steps > 0) "%,d".format(s.steps) else "—"
+            getString(R.string.steps_value, if (s.steps > 0) "%,d".format(s.steps) else "—")
         data.findViewById<View>(R.id.detailPane)?.let { pane ->
             MetricDetailBinder.render(this, pane, paneMetric, s)
         }
 
         data.findViewById<TextView>(R.id.stepsSub).text =
-            if (s.steps > 0) "今日 · %.1f km · %.0f kcal".format(s.distanceKm, s.kcal) else "今日暂无数据"
+            if (s.steps > 0) getString(R.string.steps_sub_today, s.distanceKm, s.kcal)
+            else getString(R.string.steps_sub_none)
 
 
         val latest = s.bodyLatest
         data.findViewById<TextView>(R.id.bodyValue).text =
-            "体成分 " + (latest?.let { "%.1f kg".format(it.kg) } ?: "—")
+            getString(R.string.body_value, latest?.let { "%.1f kg".format(it.kg) } ?: "—")
         data.findViewById<TextView>(R.id.bodySub).text = when {
-            latest == null -> "暂无体成分记录"
-            else -> BodyMath.summaryLine(latest) + " · ${s.bodySeries.size} 天记录"
+            latest == null -> getString(R.string.body_sub_none)
+            else -> getString(R.string.body_sub_records,
+                BodyMath.summaryLine(latest, fatLabel = getString(R.string.body_fat_short)), s.bodySeries.size)
         }
         val bodyChart = data.findViewById<BodyTrendView>(R.id.bodyChart)
         bodyChart.setData(s.bodySeries, MetricStyle.accent(bodyChart, "body"))
+        bodyChart.setLabelColor(MetricStyle.label(bodyChart, "body"))
         bodyChart.visibility = if (s.bodySeries.size >= 2) View.VISIBLE else View.GONE
-        bodyChart.contentDescription = if (latest == null) "体成分趋势，暂无数据"
-        else "体成分趋势，${s.bodySeries.size} 次测量，最新 %.1f 公斤（${latest.day}）".format(latest.kg)
+        bodyChart.contentDescription = if (latest == null) getString(R.string.cd_body_empty)
+        else getString(R.string.cd_body, s.bodySeries.size, latest.kg, latest.day)
 
-        tintCard(R.id.cardHr, listOf(R.id.hrValue, R.id.hrSub), "heart_rate")
-        tintCard(R.id.cardBody, listOf(R.id.bodyValue, R.id.bodySub), "body")
-        tintCard(R.id.cardSleep, listOf(R.id.sleepValue, R.id.sleepSub), "sleep")
-        tintCard(R.id.cardSpo2, listOf(R.id.spo2Value, R.id.spo2Sub), "spo2")
-        tintCard(R.id.cardSteps, listOf(R.id.stepsValue, R.id.stepsSub), "steps")
+        tintCard(R.id.cardHr, R.id.hrValue, R.id.hrSub, "heart_rate")
+        tintCard(R.id.cardBody, R.id.bodyValue, R.id.bodySub, "body")
+        tintCard(R.id.cardSleep, R.id.sleepValue, R.id.sleepSub, "sleep")
+        tintCard(R.id.cardSpo2, R.id.spo2Value, R.id.spo2Sub, "spo2")
+        tintCard(R.id.cardSteps, R.id.stepsValue, R.id.stepsSub, "steps")
 
-        // 四种指标各用各的可视化
+        // 五种指标各用各的可视化；卡片中性底、每个指标一条 accent
         val hrChart = data.findViewById<HrSparkView>(R.id.hrChart)
-        hrChart.setData(s.hr, hrChart.m3("colorOnPrimaryContainer"))
+        hrChart.setData(s.hr, MetricStyle.accent(hrChart, "heart_rate"))
+        hrChart.setLabelColor(MetricStyle.label(hrChart, "heart_rate"))
         val sleepChart = data.findViewById<SleepBarsView>(R.id.sleepChart)
-        sleepChart.setData(s.sleepWeek, sleepChart.m3("colorOnTertiaryContainer"))
+        sleepChart.setData(s.sleepWeek, MetricStyle.accent(sleepChart, "sleep"))
+        sleepChart.setLabelColors(MetricStyle.label(sleepChart, "sleep"), 0)
         val spo2Chart = data.findViewById<Spo2RangeView>(R.id.spo2Chart)
         spo2Chart.setData(s.spo2, MetricStyle.accent(spo2Chart, "spo2"))
+        spo2Chart.setWarnColor(spo2Chart.m3("colorError"))
+        spo2Chart.setLabelColor(MetricStyle.label(spo2Chart, "spo2"))
         val stepsChart = data.findViewById<StepsRingView>(R.id.stepsChart)
-        stepsChart.setData(s.steps, Snapshot.STEP_GOAL, stepsChart.m3("colorOnSurface"))
+        stepsChart.setData(s.steps, Snapshot.STEP_GOAL, MetricStyle.accent(stepsChart, "steps"))
+        stepsChart.setLabelColors(stepsChart.m3("colorOnSurface"), stepsChart.m3("colorOnSurfaceVariant"))
 
-        // 触摸选中值 → 卡片顶部的 M3 tooltip（4dp 圆角、inverseSurface 底）
+        // 触摸选中值 → 卡片顶部的 M3 tooltip（4dp 圆角、inverseSurface 底 + inverseOnSurface 字）
         fun wireTip(v: android.view.View, tipId: Int) {
             val tip = data.findViewById<TextView>(tipId)
-            // tooltip 配色跟随所在卡片：底 = 卡片 on-color，字 = 卡片 container color
-            styleTooltip(
-                tip,
-                MetricStyle.onContainer(tip, metricKeyOf(tipId)),
-                MetricStyle.container(tip, metricKeyOf(tipId)),
-            )
+            styleTooltip(tip, tip.m3("colorInverseSurface"), tip.m3("colorInverseOnSurface"))
             when (v) {
                 is HrSparkView -> v.onSelect = { t -> tip.text = t; tip.visibility = if (t == null) View.INVISIBLE else View.VISIBLE }
                 is Spo2RangeView -> v.onSelect = { t -> tip.text = t; tip.visibility = if (t == null) View.INVISIBLE else View.VISIBLE }
@@ -413,7 +443,7 @@ class MainActivity : AppCompatActivity() {
         }
         wireTip(hrChart, R.id.hrTip)
         val bodyTip = data.findViewById<TextView>(R.id.bodyTip)
-        styleTooltip(bodyTip, MetricStyle.onContainer(bodyTip, "body"), MetricStyle.container(bodyTip, "body"))
+        styleTooltip(bodyTip, bodyTip.m3("colorInverseSurface"), bodyTip.m3("colorInverseOnSurface"))
         bodyChart.onSelect = { t -> bodyTip.text = t; bodyTip.visibility = if (t == null) View.INVISIBLE else View.VISIBLE }
         wireTip(spo2Chart, R.id.spo2Tip)
         wireTip(sleepChart, R.id.sleepTip)
@@ -424,23 +454,14 @@ class MainActivity : AppCompatActivity() {
         sleepChart.visibility = if (s.sleepWeek.isNotEmpty()) View.VISIBLE else View.GONE
 
         // 无障碍：图表给文本替代（M3 数据可视化要求"给出图表想表达什么"）
-        hrChart.contentDescription = if (s.hr.isEmpty()) "24 小时心率趋势，暂无数据"
-            else "24 小时心率趋势，最新 ${s.hr.last().second} bpm，共 ${s.hr.size} 个采样"
-        spo2Chart.contentDescription = if (s.spo2.isEmpty()) "24 小时血氧，暂无数据"
-            else "24 小时血氧，最低 ${"%.0f".format(s.spo2.min())}%，基线 90%"
-        sleepChart.contentDescription = if (s.sleepWeek.isEmpty()) "近 7 晚睡眠，暂无数据"
-            else "近 7 晚睡眠，最近一晚 ${(s.sleepMin / 60).toInt()} 小时 ${(s.sleepMin % 60).toInt()} 分"
-        stepsChart.contentDescription = "今日步数 ${"%,d".format(s.steps)}，目标 ${"%,d".format(Snapshot.STEP_GOAL)}"
-
-        // 图表文字/浮层用 M3 角色色（labelSmall + surfaceContainerHighest + onSurface）
-        val label = hrChart.m3("colorOnPrimaryContainer")
-        val tipBg = hrChart.m3("colorOnPrimaryContainer")   // 与图线同色系
-        sleepChart.setLabelColors(sleepChart.m3("colorOnTertiaryContainer"), sleepChart.m3("colorOnTertiaryContainer"))
-        hrChart.setTooltipColors(tipBg)
-        hrChart.setAxisColor(hrChart.m3("colorOnPrimaryContainer"))
-        spo2Chart.setTooltipColors(spo2Chart.m3("colorOnSecondaryContainer"))
-        spo2Chart.setWarnColor(spo2Chart.m3("colorError"))
-        spo2Chart.setLabelColor(MetricStyle.label(spo2Chart, "spo2"))   // 与点阵同色，保证在卡底上可读
+        hrChart.contentDescription = if (s.hr.isEmpty()) getString(R.string.cd_hr_empty)
+            else getString(R.string.cd_hr, s.hr.last().second, s.hr.size)
+        spo2Chart.contentDescription = if (s.spo2.isEmpty()) getString(R.string.cd_spo2_empty)
+            else getString(R.string.cd_spo2, "%.0f".format(s.spo2.min()))
+        sleepChart.contentDescription = if (s.sleepWeek.isEmpty()) getString(R.string.cd_sleep_empty)
+            else getString(R.string.cd_sleep, (s.sleepMin / 60).toInt(), (s.sleepMin % 60).toInt())
+        stepsChart.contentDescription = getString(R.string.cd_steps,
+            "%,d".format(s.steps), "%,d".format(Snapshot.STEP_GOAL))
     }
 
     // ------------------------------------------------------------- 设置
@@ -453,14 +474,15 @@ class MainActivity : AppCompatActivity() {
         settings.findViewById<TextInputEditText>(R.id.urlInput).setText(Prefs.remoteUrl(this))
         settings.findViewById<MaterialButton>(R.id.btnHeroSync).setOnClickListener {
             SyncWorker.runNow(this)
-            toast("已开始同步")
+            toast(getString(R.string.toast_sync_started))
             settings.postDelayed({ renderSettingsStatus() }, 800)
         }
         settings.findViewById<View>(R.id.diagHeader).setOnClickListener {
             val body = settings.findViewById<View>(R.id.diagBody)
             val open = body.visibility != View.VISIBLE
             body.visibility = if (open) View.VISIBLE else View.GONE
-            settings.findViewById<TextView>(R.id.diagChevron).text = if (open) "收起" else "展开"
+            settings.findViewById<TextView>(R.id.diagChevron).text =
+                getString(if (open) R.string.diag_collapse else R.string.action_expand)
         }
         tokenInput.setText(Prefs.remoteToken(this) ?: "")
         val about = BuildInfo.aboutText(this)
@@ -468,9 +490,9 @@ class MainActivity : AppCompatActivity() {
         AppLog.log(this, "ui", "关于：" + about.replace("\n", " | "))
 
         val roleGroup = settings.findViewById<ChipGroup>(R.id.roleGroup)
-        for ((id, label) in listOf("primary" to "主设备（手机）", "secondary" to "副设备（平板/镜像）")) {
+        for ((id, labelRes) in listOf("primary" to R.string.role_primary, "secondary" to R.string.role_secondary)) {
             roleGroup.addView(Chip(this).apply {
-                text = label
+                text = getString(labelRes)
                 isCheckable = true
                 chipCornerRadius = 20f * resources.displayMetrics.density
                 isChecked = Prefs.role(this@MainActivity) == id
@@ -478,17 +500,16 @@ class MainActivity : AppCompatActivity() {
                     Prefs.setRole(this@MainActivity, id)
                     AppLog.log(this@MainActivity, "ui", "设备角色 → $id")
                     SyncWorker.runNow(this@MainActivity)
-                    settings.findViewById<TextView>(R.id.roleHint).text =
-                        if (id == "secondary") "平板：从服务端拉取全量，写入本机 HC。"
-                        else "手机：从小米云取数，写入本机 HC。"
-                    toast(if (id == "secondary") "副设备：将只从服务端拉取" else "主设备：从小米云取数")
+                    settings.findViewById<TextView>(R.id.roleHint).text = getString(
+                        if (id == "secondary") R.string.role_hint_secondary else R.string.role_hint_primary)
+                    toast(getString(if (id == "secondary") R.string.toast_role_secondary else R.string.toast_role_primary))
                 }
             })
         }
 
         for (m in listOf(15, 30, 60, 120)) {
             intervalGroup.addView(Chip(this).apply {
-                text = "$m 分钟"
+                text = getString(R.string.interval_minutes, m)
                 isCheckable = true
                 chipCornerRadius = 20f * resources.displayMetrics.density
                 isChecked = Prefs.interval(this@MainActivity) == m
@@ -496,17 +517,18 @@ class MainActivity : AppCompatActivity() {
                     Prefs.setInterval(this@MainActivity, m)
                     SyncWorker.schedule(this@MainActivity)
                     AppLog.log(this@MainActivity, "ui", "同步间隔 → $m 分钟")
-                    toast("已设为每 $m 分钟")
+                    toast(getString(R.string.toast_interval_set, m))
                 }
             })
         }
+        bindLanguageGroup()
 
         settings.findViewById<MaterialButton>(R.id.btnBackfill90).setOnClickListener { backfill(90) }
         settings.findViewById<MaterialButton>(R.id.btnBackfill365).setOnClickListener { backfill(365) }
         settings.findViewById<MaterialButton>(R.id.btnSaveToken).setOnClickListener { saveToken() }
         settings.findViewById<MaterialButton>(R.id.btnSaveFile).setOnClickListener {
             val f = java.io.File("/sdcard/Download/hc-bridge/remote-token.txt")
-            if (f.exists()) { tokenInput.setText(f.readText().trim()); saveToken() } else toast("没有 $f")
+            if (f.exists()) { tokenInput.setText(f.readText().trim()); saveToken() } else toast(getString(R.string.toast_no_file, f.toString()))
         }
         settings.findViewById<MaterialButton>(R.id.btnMcpAdmin).setOnClickListener { openMcpAdmin() }
         settings.findViewById<MaterialButton>(R.id.btnFix).setOnClickListener {
@@ -517,7 +539,7 @@ class MainActivity : AppCompatActivity() {
         }
         settings.findViewById<MaterialButton>(R.id.btnExport).setOnClickListener {
             val n = DumpWorker.exportLogs(this)
-            toast(if (n != null) "已导出 $n" else "导出失败")
+            toast(if (n != null) getString(R.string.toast_exported, n) else getString(R.string.toast_export_failed))
         }
         settings.findViewById<MaterialButton>(R.id.btnClearLog).setOnClickListener {
             AppLog.clear(this); renderSettings()
@@ -528,7 +550,7 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, on ->
                 Prefs.setDynColorOn(this@MainActivity, on)
                 AppLog.log(this@MainActivity, "ui", "跟随系统配色 → $on")
-                toast(if (on) "已开启，重启 app 生效" else "已关闭，重启 app 生效")
+                toast(getString(if (on) R.string.toast_dyn_on else R.string.toast_dyn_off))
             }
         }
         settings.findViewById<MaterialSwitch>(R.id.switchAllowShot).apply {
@@ -537,7 +559,7 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, on ->
                 Prefs.setAdminAllowScreenshot(this@MainActivity, on)
                 AppLog.log(this@MainActivity, "ui", "管理页截屏 → $on")
-                toast(if (on) "已允许截屏；重新打开管理页生效" else "已恢复防截屏")
+                toast(getString(if (on) R.string.toast_shot_on else R.string.toast_shot_off))
             }
         }
 
@@ -548,10 +570,7 @@ class MainActivity : AppCompatActivity() {
                 AppLog.log(this@MainActivity, "ui", "本机 MCP → $on")
                 if (on) runCatching { startForegroundService(Intent(this@MainActivity, McpService::class.java)) }
                 else runCatching { stopService(Intent(this@MainActivity, McpService::class.java)) }
-                toast(
-                    if (on) "已开启（默认要 Bearer；公网/隧道开着时空闲不自停）"
-                    else "已关闭",
-                )
+                toast(getString(if (on) R.string.toast_mcp_on else R.string.toast_mcp_off))
                 settings.postDelayed({ renderSettingsStatus() }, 500)
             }
         }
@@ -585,7 +604,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 renderMigrationNotice()
             }
-            toast("以后随时可以在「MCP 管理」里改鉴权与静态 key")
+            toast(getString(R.string.toast_mcp_notice_dismissed))
         }
     }
 
@@ -623,49 +642,58 @@ class MainActivity : AppCompatActivity() {
         val at = status?.optString("at", "")?.take(16) ?: "—"
         val bad = fails > 0 || state in setOf("fail", "error", "no_token")
         val warn = state in setOf("net_wait", "no_new")
-        settings.findViewById<TextView>(R.id.settingsStatus).text =
-            when { bad -> "需处理"; warn -> "留意"; else -> "正常" }
-        settings.findViewById<TextView>(R.id.settingsTitle).text =
-            when { bad -> "同步有问题"; warn -> "等待网络"; else -> "运行正常" }
+        settings.findViewById<TextView>(R.id.settingsStatus).text = getString(
+            when { bad -> R.string.settings_status_bad; warn -> R.string.settings_status_warn; else -> R.string.settings_status_ok })
+        settings.findViewById<TextView>(R.id.settingsTitle).text = getString(
+            when { bad -> R.string.settings_title_bad; warn -> R.string.settings_title_warn; else -> R.string.settings_title_ok })
         settings.findViewById<TextView>(R.id.settingsSummary).text =
-            "最近同步 $at · 失败 $fails 次"
+            getString(R.string.settings_summary, at, fails)
 
         val mcpOn = Prefs.mcpEnabled(this) && McpService.RUNNING
         settings.findViewById<TextView>(R.id.mcpStatus).text =
-            if (mcpOn) "已开启" else "已关闭"
+            getString(if (mcpOn) R.string.mcp_status_on else R.string.mcp_status_off)
         settings.findViewById<TextView>(R.id.mcpEndpoint).text =
-            if (mcpOn) "127.0.0.1:8765 · 需要 Bearer" else "打开后本机客户端可连接"
+            getString(if (mcpOn) R.string.mcp_endpoint_on else R.string.mcp_endpoint_off)
     }
 
     private fun renderSettings() {
         refreshRemoteInputs()
         renderSettingsStatus()
         settings.findViewById<TextView>(R.id.historyBody).text = SyncHistory.all(this).take(5).joinToString("\n") {
-            "${it.optString("at").take(16)}  ${it.optString("result")}  ${it.optInt("samples")} 采样"
-        }.ifBlank { "（还没有记录）" }
+            getString(R.string.history_row, it.optString("at").take(16), it.optString("result"), it.optInt("samples"))
+        }.ifBlank { getString(R.string.placeholder_no_history) }
         settings.findViewById<TextView>(R.id.logBody).text =
-            AppLog.tail(this, 20).joinToString("\n").ifBlank { "（暂无日志）" }
+            AppLog.tail(this, 20).joinToString("\n").ifBlank { getString(R.string.placeholder_no_logs) }
     }
 
     private suspend fun checkRemote() {
-        remoteState.text = "检查中…"
+        remoteState.text = getString(R.string.remote_checking)
         val tok = Prefs.remoteToken(this)
         android.util.Log.i("HCBridge", "remote token len=${tok?.length ?: 0} url=${Prefs.remoteUrl(this)}")
         val r = withContext(Dispatchers.IO) {
             Remote.check(Prefs.remoteUrl(this@MainActivity), Prefs.remoteToken(this@MainActivity))
         }
         remoteState.text = when {
-            !r.reachable -> "不可达 · ${r.note}"
-            r.tools > 0 -> "可达 · ${r.ms} ms · ${r.tools} 个工具"
-            else -> "可达 · ${r.ms} ms · ${r.note}"
+            !r.reachable -> getString(R.string.remote_unreachable, remoteNote(r))
+            r.tools > 0 -> getString(R.string.remote_reachable_tools, r.ms, r.tools)
+            else -> getString(R.string.remote_reachable_note, r.ms, remoteNote(r))
         }
+    }
+
+    private fun remoteNote(r: Remote.Check): String = when {
+        r.code in 200..299 && r.tools > 0 -> getString(R.string.remote_tools_note, r.tools)
+        r.code == 401 -> getString(R.string.remote_need_token)
+        r.code == 403 -> getString(R.string.remote_forbidden)
+        r.code in 500..599 -> getString(R.string.remote_server_error, r.code)
+        r.code > 0 -> getString(R.string.remote_http_code, r.code)
+        else -> r.note
     }
 
     private fun backfill(days: Int) {
         AppLog.log(this, "ui", "回补 $days 天")
         SyncWorker.runBackfill(this, days)
-        settings.findViewById<TextView>(R.id.backfillState).text = "已排队：最近 $days 天"
-        toast("已排队回补 $days 天")
+        settings.findViewById<TextView>(R.id.backfillState).text = getString(R.string.backfill_queued_state, days)
+        toast(getString(R.string.backfill_queued_toast, days))
     }
 
     private fun saveToken() {
@@ -673,7 +701,7 @@ class MainActivity : AppCompatActivity() {
         settings.findViewById<TextInputEditText>(R.id.urlInput)?.text?.toString()?.trim()?.ifBlank { null }
             ?.let { Prefs.setRemoteUrl(this, it) }
         Prefs.setRemoteToken(this, tokenInput.text?.toString()?.ifBlank { null })
-        toast("已保存")
+        toast(getString(R.string.toast_saved))
         scope.launch { checkRemote() }
     }
 
@@ -700,7 +728,7 @@ class MainActivity : AppCompatActivity() {
         } catch (t: Throwable) {
             android.util.Log.e("HCBridge", "load failed deep=$deep current=$current", t)
             AppLog.log(this, "ui", "刷新失败：${t.javaClass.simpleName}: ${t.message}")
-            statusChip.text = "刷新失败"
+            statusChip.text = getString(R.string.chip_refresh_failed)
             statusChip.chipBackgroundColor = android.content.res.ColorStateList.valueOf(
                 statusChip.m3("colorErrorContainer"))
             statusChip.setTextColor(statusChip.m3("colorOnErrorContainer"))
@@ -708,7 +736,29 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun ts(epoch: Long) =
-        if (epoch <= 0) "—" else SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(epoch * 1000))
+        if (epoch <= 0) "—" else SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(epoch * 1000))
+
+    /** 应用内语言切换（Android 标准 per-app language，AppCompatDelegate）。 */
+    private fun bindLanguageGroup() {
+        val group = settings.findViewById<com.google.android.material.button.MaterialButtonToggleGroup>(R.id.languageGroup)
+        val tags = AppCompatDelegate.getApplicationLocales().toLanguageTags().lowercase(Locale.ROOT)
+        val current = when {
+            tags.startsWith("zh") -> R.id.langZh
+            tags.startsWith("en") -> R.id.langEn
+            else -> R.id.langSystem
+        }
+        group.check(current)
+        group.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            val loc = when (checkedId) {
+                R.id.langZh -> "zh-CN"
+                R.id.langEn -> "en"
+                else -> ""
+            }
+            if (loc.isEmpty()) AppCompatDelegate.setApplicationLocales(LocaleListCompat.getEmptyLocaleList())
+            else AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(loc))
+        }
+    }
 
     private fun hhmm(mins: Double): String {
         if (mins <= 0) return "—"

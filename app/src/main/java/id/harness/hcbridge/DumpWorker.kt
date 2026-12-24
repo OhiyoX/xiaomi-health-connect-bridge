@@ -57,14 +57,18 @@ class DumpWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         val ctx = applicationContext
         val status = HealthConnectClient.getSdkStatus(ctx)
         if (status != HealthConnectClient.SDK_AVAILABLE) {
-            Prefs.setStatus(ctx, "dump: Health Connect 不可用（$status）")
+            Prefs.setStatus(ctx, ctx.getString(R.string.notify_dump_hc_unavailable, status))
             return Result.failure()
         }
         return try {
             val client = HealthConnectClient.getOrCreate(ctx)
             val json = HcReader.dump(client).toString(2)
             val ok = write(ctx, "hc-latest.json", json)
-            Prefs.setStatus(ctx, "dump: " + if (ok) "ok（${json.length} 字节）" else "写文件失败")
+            Prefs.setStatus(
+                ctx,
+                "dump: " + if (ok) ctx.getString(R.string.notify_dump_ok, json.length)
+                else ctx.getString(R.string.notify_dump_write_failed)
+            )
             AppLog.log(ctx, "dump", if (ok) "写出 hc-latest.json（${json.length} 字节）" else "写文件失败")
             Log.i(TAG, "dump done ok=$ok bytes=${json.length}")
             Result.success()

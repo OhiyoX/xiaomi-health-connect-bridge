@@ -11,7 +11,7 @@
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         app:navigationIcon="@drawable/ic_arrow_back"
-        app:title="详情" />
+        app:title="@string/metric_detail" />
 
     <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
@@ -71,12 +71,13 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="趋势"
+                        android:text="@string/metric_trend"
                         android:textAppearance="?attr/textAppearanceLabelLarge"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <TextView
                         android:id="@+id/metricTip"
+                        android:layout_marginStart="8dp"
                         android:maxWidth="200dp"
                         android:maxLines="2"
                         android:ellipsize="end"
@@ -97,21 +98,22 @@
                         android:id="@+id/chart"
                         android:layout_width="match_parent"
                         android:layout_height="120dp"
-                        android:layout_marginTop="8dp" />
+                        android:layout_marginTop="8dp"
+                        android:visibility="gone" />
 
                     <id.harness.hcbridge.SleepBarsView
                         android:id="@+id/chartSleep"
                         android:layout_width="match_parent"
                         android:layout_height="120dp"
                         android:layout_marginTop="8dp"
-                        android:visibility="invisible" />
+                        android:visibility="gone" />
 
                     <id.harness.hcbridge.Spo2RangeView
                         android:id="@+id/chartSpo2"
                         android:layout_width="match_parent"
                         android:layout_height="110dp"
                         android:layout_marginTop="8dp"
-                        android:visibility="invisible" />
+                        android:visibility="gone" />
 
                     <id.harness.hcbridge.StepsRingView
                         android:id="@+id/chartSteps"
@@ -119,7 +121,7 @@
                         android:layout_height="140dp"
                         android:layout_gravity="center_horizontal"
                         android:layout_marginTop="8dp"
-                        android:visibility="invisible" />
+                        android:visibility="gone" />
                     <id.harness.hcbridge.BodyTrendView
                         android:id="@+id/chartBody"
                         android:layout_width="match_parent"
@@ -154,7 +156,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="统计"
+                        android:text="@string/metric_stats"
                         android:textAppearance="?attr/textAppearanceTitleMedium" />
 
                     <TextView
@@ -186,7 +188,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="明细"
+                        android:text="@string/metric_detail"
                         android:textAppearance="?attr/textAppearanceTitleMedium" />
 
                     <TextView

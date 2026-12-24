@@ -46,8 +46,30 @@ class SleepMathTest {
         val nap = seg("10-17", 13, 30, 14, 30)                 // 60m，与夜间不重叠
         val kept = SleepMath.dedupe(listOf(night, nap))
         assertEquals(2, kept.size)
-        assertEquals(810.0, kept[0].start, 0.001)               // 午睡在前（start 小）
+        assertEquals("10-18", kept[0].label)                    // 22:28 入睡的夜归属醒来日 10-18
+        assertEquals(1348.0, kept[0].start, 0.001)
+        assertEquals(2250.0, kept[1].start, 0.001)              // 午睡在当晚坐标 13:30 + 1440
         assertEquals(594.0, SleepMath.total(kept), 0.001)
+    }
+
+    @Test
+    fun `同一开始日期的凌晨段和晚间段分属两晚 不再叠在一列`() {
+        val early = seg("12-20", 0, 31, 7, 53)                  // 醒来日 12-20
+        val late = seg("12-20", 23, 16, 7, 27)                  // 醒来日 12-21
+        val kept = SleepMath.dedupe(listOf(early, late))
+        assertEquals(2, kept.size)
+        assertEquals(listOf("12-20", "12-21"), kept.map { it.label })
+        assertEquals(1471.0, kept[0].start, 0.001)              // 00:31 + 1440，统一到当晚坐标
+        assertEquals(1913.0, kept[0].end, 0.001)
+        assertEquals(1396.0, kept[1].start, 0.001)
+    }
+
+    @Test
+    fun `醒来日期跨月跨年进位`() {
+        assertEquals("10-18", SleepMath.nightLabel("10-18", 6 * 60.0))     // 凌晨算当天
+        assertEquals("10-19", SleepMath.nightLabel("10-18", 23 * 60.0))    // 晚间算次日
+        assertEquals("11-01", SleepMath.nightLabel("10-31", 22 * 60.0))
+        assertEquals("01-01", SleepMath.nightLabel("12-31", 22 * 60.0))
     }
 
     @Test
@@ -58,9 +80,9 @@ class SleepMathTest {
             seg("10-18", 13, 0, 14, 0)
         )
         val days = SleepMath.byDay(SleepMath.dedupe(segs))
-        assertEquals(listOf("10-18", "10-17"), days.keys.toList())
-        assertEquals(2, days["10-18"]!!.size)
-        assertEquals(1, days["10-17"]!!.size)
+        assertEquals(listOf("10-19", "10-18"), days.keys.toList())
+        assertEquals(2, days["10-19"]!!.size)
+        assertEquals(1, days["10-18"]!!.size)
     }
 
     @Test
@@ -75,17 +97,17 @@ class SleepMathTest {
     @Test
     fun `只保留最近七天`() {
         val segs = (10..17).map { seg("10-$it", 22, 0, 7, 0) }
-        val week = SleepMath.recent(segs, days = 7)
+        val week = SleepMath.recent(SleepMath.dedupe(segs), days = 7)
         assertEquals(7, week.size)
-        assertFalse(week.any { it.label == "10-10" })
-        assertTrue(week.any { it.label == "10-17" })
+        assertFalse(week.any { it.label == "10-11" })              // 10 日晚归属 10-11，被挤出窗口
+        assertTrue(week.any { it.label == "10-18" })
     }
 
     @Test
     fun `tooltip 文案 单段给起止 多段给合计`() {
         assertEquals("10-17 22:28–07:22", SleepMath.tooltip("10-17", listOf(seg("10-17", 22, 28, 7, 22))))
         val two = listOf(seg("10-17", 22, 28, 7, 22), seg("10-17", 1, 30, 7, 31))
-        assertEquals("10-17 2 段 · 共 14h55m", SleepMath.tooltip("10-17", two))
+        assertEquals("10-17 2 段 · 共 14h55m\n22:28–07:22 · 01:30–07:31", SleepMath.tooltip("10-17", two))
     }
 
     @Test

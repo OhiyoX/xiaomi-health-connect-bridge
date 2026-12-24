@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notify_action_wake">唤醒</string>
+    <string name="notify_backfill_progress">backfilling %1$d 采样 / %2$d 记录（窗口 %3$dd）</string>
+    <string name="notify_channel_sync">HC 同步</string>
+    <string name="notify_dump_hc_unavailable">dump: Health Connect 不可用（%1$d）</string>
+    <string name="notify_dump_ok">ok（%1$d 字节）</string>
+    <string name="notify_dump_write_failed">写文件失败</string>
+    <string name="notify_fail_title">HC 心率同步连续失败 %1$d 次</string>
+    <string name="notify_kick_no_record">无记录</string>
+    <string name="notify_list_sep">、</string>
+    <string name="notify_no_account_body">先在 Termux 里执行 hc-bridge-bootstrap 导入小米账号凭据</string>
+    <string name="notify_no_account_title">HC Bridge 未配置账号</string>
+    <string name="notify_note_hr_count">心率 %1$d/%2$d</string>
+    <string name="notify_note_hr_failed">心率失败：%1$s</string>
+    <string name="notify_note_no_data">无新数据</string>
+    <string name="notify_note_sep">，</string>
+    <string name="notify_note_sleep_count">睡眠 +%1$d/-%2$d</string>
+    <string name="notify_note_sleep_existing">(已有%1$d)</string>
+    <string name="notify_note_sleep_failed">睡眠失败：%1$s</string>
+    <string name="notify_note_spo2_count">血氧 %1$d</string>
+    <string name="notify_note_spo2_failed">血氧失败：%1$s</string>
+    <string name="notify_note_steps_count">步数 %1$d</string>
+    <string name="notify_note_steps_existing">步数已有(%1$d)</string>
+    <string name="notify_note_steps_failed">步数失败：%1$s</string>
+    <string name="notify_perm_body">%1$s —— 点这里恢复（一次授权，随后自动续跑）</string>
+    <string name="notify_perm_missing_body">%1$s —— 缺的这几类数据写不进去（睡眠/步数/血氧等）。点这里一次授权，随后自动补写</string>
+    <string name="notify_perm_missing_title">HC 权限缺 %1$d 项</string>
+    <string name="notify_perm_restore_body">%1$s —— 点这里恢复</string>
+    <string name="notify_perm_title">HC 权限需要恢复</string>
+    <string name="notify_relogin_body">登录态失效：%1$s。点这里显示二维码，扫码即恢复（不用终端）</string>
+    <string name="notify_relogin_title">小米账号需要重新登录</string>
+    <string name="notify_secondary_failed_title">HC Bridge 副机同步失败</string>
+    <string name="notify_secondary_hc_unavailable">Health Connect 不可用</string>
+    <string name="notify_sleep_perm_title">HC 睡眠权限需要恢复</string>
+    <string name="notify_stale_cloud_empty">云端整段没数据</string>
+    <string name="notify_stale_hr">心率停在 %1$s前</string>
+    <string name="notify_stale_sleep">睡眠没落库</string>
+    <string name="notify_stale_spo2">血氧停在 %1$s前</string>
+    <string name="notify_stale_steps">步数停在 %1$s前</string>
+    <string name="notify_status_activity_cleanup">activity-cleanup：删步数 %1$d 条 / 卡路里 %2$d 条（重复天 %3$d）</string>
+    <string name="notify_status_backfill_done">ok-backfill: %1$d 采样 / %2$d 记录</string>
+    <string name="notify_status_hc_unavailable">Health Connect 不可用（%1$d）</string>
+    <string name="notify_status_hr_perm_revoked">HC 心率读写权限被回收（granted=%1$d/%2$d）</string>
+    <string name="notify_status_no_new">ok: 无新采样（窗口拉回 %1$d 条）</string>
+    <string name="notify_status_perm_missing">权限缺 %1$d 项：%2$s（这几类会写不进 HC）</string>
+    <string name="notify_status_sleep_cleanup_done">sleep-cleanup：删除 %1$d 条重复睡眠（窗口 %2$dd）</string>
+    <string name="notify_status_sleep_cleanup_perm">睡眠去重需要 HC 睡眠读写权限（granted=%1$d/2）</string>
+    <string name="notify_status_sleep_extras">sleep-extras：云端 %1$d 晚 → 呼吸率 %2$d / HRV %3$d（窗口 %4$dd）</string>
+    <string name="notify_status_weight_import">weight-import：云端 %1$d 条 → 体重 %2$d / 体脂 %3$d / 体成分 %4$s（窗口 %5$dd）</string>
+    <string name="notify_status_written">ok: 写入 %1$d 采样 / %2$d 记录（新 %3$d）</string>
+    <string name="notify_upstream_body">桥已主动催过小米运动健康（%1$s），还是：%2$s。\n点这里打开小米运动健康（或点「唤醒」再催一次）。</string>
+    <string name="notify_upstream_title">小米运动健康没同步（%1$s）</string>
+    <string name="notify_secondary_missing_content">响应里没有 result.content[0].text</string>
+</resources>

@@ -29,10 +29,10 @@ class MetricDetailActivity : AppCompatActivity() {
         bar.setNavigationOnClickListener { finish() }
     }
 
-    private fun titleOf(m: String) = when (m) {
-        "sleep" -> "睡眠"; "spo2" -> "血氧"; "steps" -> "步数"
-        "body" -> "体成分"; "heart_rate" -> "心率"; else -> "心率"
-    }
+    private fun titleOf(m: String) = getString(when (m) {
+        "sleep" -> R.string.metric_sleep; "spo2" -> R.string.metric_spo2; "steps" -> R.string.metric_steps
+        "body" -> R.string.metric_body; else -> R.string.metric_hr
+    })
 
     override fun onResume() {
         super.onResume()

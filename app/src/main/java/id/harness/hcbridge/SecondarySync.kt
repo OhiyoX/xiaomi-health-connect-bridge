@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
 import id.harness.hcbridge.logic.SecondaryPull
 import id.harness.hcbridge.logic.SleepMerge
-import id.harness.hcbridge.logic.SyncDiagnosis
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -29,7 +28,7 @@ object SecondarySync {
 
     private class Rpc(val json: JSONObject?, val error: String?)
 
-    private fun rpc(url: String, token: String?, tool: String, args: JSONObject): Rpc {
+    private fun rpc(ctx: Context, url: String, token: String?, tool: String, args: JSONObject): Rpc {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -55,10 +54,10 @@ object SecondarySync {
             }
             val content = JSONObject(text).optJSONObject("result")
                 ?.optJSONArray("content")?.optJSONObject(0)?.optString("text")
-            if (content.isNullOrBlank()) Rpc(null, "响应里没有 result.content[0].text")
+            if (content.isNullOrBlank()) Rpc(null, ctx.getString(R.string.notify_secondary_missing_content))
             else Rpc(JSONObject(content), null)
         } catch (t: Throwable) {
-            val msg = SyncDiagnosis.describe(t)
+            val msg = ctx.syncDiagnosis(t)
             android.util.Log.w(TAG, "secondary 拉取失败 $tool: $msg")
             Rpc(null, msg)
         } finally {
@@ -76,7 +75,7 @@ object SecondarySync {
 
     /** 返回 (写入样本数, 说明) */
     suspend fun run(ctx: Context): Pair<Int, String> = withContext(Dispatchers.IO) {
-        val pre = prepare(ctx) ?: return@withContext fail(ctx, "Health Connect 不可用")
+        val pre = prepare(ctx) ?: return@withContext fail(ctx, ctx.getString(R.string.notify_secondary_hc_unavailable))
         val now = System.currentTimeMillis() / 1000
         val fromTs = (Prefs.lastTs(ctx).takeIf { it > 0 } ?: (now - 2 * 86400)).coerceAtLeast(now - 7 * 86400L) - 900
         pullCore(ctx, pre, fromTs, now, now - 14 * 86400, writeStatus = true)
@@ -90,7 +89,7 @@ object SecondarySync {
      */
     suspend fun pullWindow(ctx: Context, fromTs: Long, toTs: Long): Pair<Int, String> =
         withContext(Dispatchers.IO) {
-            val pre = prepare(ctx) ?: return@withContext (0 to "Health Connect 不可用")
+            val pre = prepare(ctx) ?: return@withContext (0 to ctx.getString(R.string.notify_secondary_hc_unavailable))
             pullCore(ctx, pre, fromTs, toTs, fromTs, writeStatus = false)
         }
 
@@ -124,69 +123,77 @@ object SecondarySync {
         val fmt = { t: Long -> LocalDate.ofInstant(Instant.ofEpochSecond(t), zone).toString() }
         var written = 0
         val notes = ArrayList<String>()
+        var anyFailed = false
+        var firstFail = ""
+        fun failNote(s: String) {
+            if (!anyFailed) firstFail = s
+            anyFailed = true
+            notes.add(s)
+        }
 
         // 心率
         runCatching {
-            val r = rpc(url, token, "query_heart_rate", JSONObject()
+            val r = rpc(ctx, url, token, "query_heart_rate", JSONObject()
                 .put("start_date", fmt(fromTs)).put("end_date", fmt(now)).put("limit", 20000))
-            if (r.error != null) { notes.add("心率失败：${r.error}"); return@runCatching }
+            if (r.error != null) { failNote(ctx.getString(R.string.notify_note_hr_failed, r.error)); return@runCatching }
             val samples = SecondaryPull.heartRate(r.json!!, zone)
             val (n, _) = HcWriter.insertHeartRate(client, samples)
             written += n
-            notes.add("心率 $n/${samples.size}")
-        }.onFailure { notes.add("心率失败：${SyncDiagnosis.describe(it)}") }
+            notes.add(ctx.getString(R.string.notify_note_hr_count, n, samples.size))
+        }.onFailure { failNote(ctx.getString(R.string.notify_note_hr_failed, ctx.syncDiagnosis(it))) }
 
         // 血氧
         runCatching {
-            val r = rpc(url, token, "query_spo2", JSONObject()
+            val r = rpc(ctx, url, token, "query_spo2", JSONObject()
                 .put("start_date", fmt(fromTs)).put("end_date", fmt(now)).put("limit", 5000))
-            if (r.error != null) { notes.add("血氧失败：${r.error}"); return@runCatching }
+            if (r.error != null) { failNote(ctx.getString(R.string.notify_note_spo2_failed, r.error)); return@runCatching }
             val samples = SecondaryPull.spo2(r.json!!, zone)
             written += HcWriter.insertSpo2(client, samples)
-            notes.add("血氧 ${samples.size}")
-        }.onFailure { notes.add("血氧失败：${SyncDiagnosis.describe(it)}") }
+            notes.add(ctx.getString(R.string.notify_note_spo2_count, samples.size))
+        }.onFailure { failNote(ctx.getString(R.string.notify_note_spo2_failed, ctx.syncDiagnosis(it))) }
 
         // 睡眠：服务端 sessions(start/end 为 "yyyy-MM-dd HH:mm:ss")
         runCatching {
-            val r = rpc(url, token, "query_sleep", JSONObject()
+            val r = rpc(ctx, url, token, "query_sleep", JSONObject()
                 .put("start_date", fmt(sleepFromTs)).put("end_date", fmt(now)))
-            if (r.error != null) { notes.add("睡眠失败：${r.error}"); return@runCatching }
+            if (r.error != null) { failNote(ctx.getString(R.string.notify_note_sleep_failed, r.error)); return@runCatching }
             val sessions = SecondaryPull.sleepSessions(r.json!!, zone)
                 .map { SleepMerge.Session(it.first, it.second, title = it.third) }
             val res = HcWriter.reconcileSleep(client, sessions, zone, ctx.packageName)
             written += res.inserted
             notes.add(
-                "睡眠 +${res.inserted}/-${res.deleted}" +
-                    (if (res.skippedForeign > 0) "(已有${res.skippedForeign})" else "")
+                ctx.getString(R.string.notify_note_sleep_count, res.inserted, res.deleted) +
+                    (if (res.skippedForeign > 0)
+                        ctx.getString(R.string.notify_note_sleep_existing, res.skippedForeign) else "")
             )
-        }.onFailure { notes.add("睡眠失败：${SyncDiagnosis.describe(it)}") }
+        }.onFailure { failNote(ctx.getString(R.string.notify_note_sleep_failed, ctx.syncDiagnosis(it))) }
 
         // 步数：服务端只给"按天"序列；本机当天已有步数就跳过，避免多次同步叠加
         runCatching {
             val have = HcQuery.stepsToday(client)
-            if (have > 0) { notes.add("步数已有($have)"); return@runCatching }
-            val r = rpc(url, token, "query_metric_series", JSONObject()
+            if (have > 0) { notes.add(ctx.getString(R.string.notify_note_steps_existing, have)); return@runCatching }
+            val r = rpc(ctx, url, token, "query_metric_series", JSONObject()
                 .put("metric", "steps").put("start_date", fmt(now - 7 * 86400)).put("end_date", fmt(now)))
-            if (r.error != null) { notes.add("步数失败：${r.error}"); return@runCatching }
+            if (r.error != null) { failNote(ctx.getString(R.string.notify_note_steps_failed, r.error)); return@runCatching }
             val daily = SecondaryPull.dailySteps(r.json!!, zone)
             android.util.Log.i(TAG, "diag: steps pull days=${daily.size} first=${daily.firstOrNull()}")
             val n = HcWriter.insertDailySteps(client, daily)
             written += n
-            notes.add("步数 $n")
-        }.onFailure { notes.add("步数失败：${SyncDiagnosis.describe(it)}") }
+            notes.add(ctx.getString(R.string.notify_note_steps_count, n))
+        }.onFailure { failNote(ctx.getString(R.string.notify_note_steps_failed, ctx.syncDiagnosis(it))) }
 
-        val failed = notes.any { it.contains("失败") }
-        val noteText = notes.joinToString("，").ifBlank { "无新数据" }
+        val noteText = notes.joinToString(ctx.getString(R.string.notify_note_sep))
+            .ifBlank { ctx.getString(R.string.notify_note_no_data) }
         android.util.Log.i(TAG, "server pull done: written=$written notes=$noteText")
         if (writeStatus) {
             SyncStatus.write(
                 ctx,
-                if (failed) "secondary-failed" else "secondary-ok",
+                if (anyFailed) "secondary-failed" else "secondary-ok",
                 written,
                 now,
                 JSONObject()
                     .put("notes", noteText)
-                    .put("hint", notes.firstOrNull { it.contains("失败") } ?: "")
+                    .put("hint", firstFail)
             )
         }
         if (written > 0) {

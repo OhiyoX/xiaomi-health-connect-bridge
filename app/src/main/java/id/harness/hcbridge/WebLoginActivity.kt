@@ -52,7 +52,7 @@ class WebLoginActivity : Activity() {
         }
         status = TextView(this).apply {
             textSize = 14f
-            text = "在下面的页面登录小米账号（账号密码或短信验证码）。登录成功会自动保存并恢复同步。"
+            text = getString(R.string.screen_weblogin_hint)
         }
         web = WebView(this)
         root.addView(status)
@@ -76,7 +76,7 @@ class WebLoginActivity : Activity() {
             override fun shouldOverrideUrlLoading(v: WebView, req: WebResourceRequest): Boolean {
                 val host = req.url.host.orEmpty()
                 val allowed = host.endsWith("xiaomi.com") || host.endsWith("mi.com")
-                if (!allowed) Toast.makeText(this@WebLoginActivity, "已拦截跳转：$host", Toast.LENGTH_SHORT).show()
+                if (!allowed) Toast.makeText(this@WebLoginActivity, getString(R.string.screen_weblogin_blocked, host), Toast.LENGTH_SHORT).show()
                 return !allowed
             }
 
@@ -85,7 +85,7 @@ class WebLoginActivity : Activity() {
             }
 
             override fun onReceivedError(v: WebView, req: WebResourceRequest, err: WebResourceError) {
-                status.text = "网络错误：${err.description}（返回可重试）"
+                status.text = getString(R.string.screen_weblogin_network_error, err.description)
             }
         }
         web.loadUrl(LOGIN_PAGE)
@@ -101,8 +101,8 @@ class WebLoginActivity : Activity() {
         // 凭据已进加密存储，清掉 WebView 里的会话副本
         CookieManager.getInstance().removeAllCookies(null)
         CookieManager.getInstance().flush()
-        status.text = "登录成功（userId=$userId），已恢复同步。"
-        Toast.makeText(this, "登录成功", Toast.LENGTH_SHORT).show()
+        status.text = getString(R.string.screen_weblogin_success_user, userId)
+        Toast.makeText(this, getString(R.string.screen_weblogin_toast_success), Toast.LENGTH_SHORT).show()
         web.postDelayed({ if (!isFinishing) finish() }, 800)
     }
 

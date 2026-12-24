@@ -4,7 +4,6 @@ import android.app.Activity
 import android.view.View
 import android.widget.TextView
 import id.harness.hcbridge.logic.BodyMath
-import id.harness.hcbridge.logic.StageMath
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -16,6 +15,7 @@ import java.util.Locale
 object MetricDetailBinder {
 
     fun render(activity: Activity, root: View, metric: String, s: Snapshot) {
+        val ctx = activity
         val big = root.findViewById<TextView>(R.id.valueBig)
         val sub = root.findViewById<TextView>(R.id.valueSub)
         val stats = root.findViewById<TextView>(R.id.statsBody)
@@ -34,21 +34,21 @@ object MetricDetailBinder {
         when (metric) {
             "heart_rate" -> {
                 big.text = s.hr.lastOrNull()?.second?.toString() ?: "—"
-                sub.text = "bpm · 近 24 小时最新"
+                sub.text = ctx.getString(R.string.detail_sub_bpm)
                 root.findViewById<View>(R.id.chart)?.visibility = View.VISIBLE
-                caption.text = "近 24 小时折线"
+                caption.text = ctx.getString(R.string.detail_caption_hr)
                 val ch = root.findViewById<HrSparkView>(R.id.chart)
                 ch.setData(s.hr, MetricStyle.accent(ch, "heart_rate"))
-                ch.setTooltipColors(ch.m3("colorInverseSurface"))
+                ch.setLabelColor(MetricStyle.label(ch, "heart_rate"))
                 wireTip(root, ch)
                 stats.text = buildString {
-                    append("今日均 ${s.hrAvg ?: "—"} bpm\n")
-                    append("最低 ${s.hrMin ?: "—"} / 最高 ${s.hrMax ?: "—"} bpm\n")
-                    append("HC 近 30 天 ${s.hcRecords} 条记录\n")
-                    append("近 24h 采样 ${s.hr.size}")
+                    append(ctx.getString(R.string.detail_stats_hr_avg, s.hrAvg?.toString() ?: "—")).append("\n")
+                    append(ctx.getString(R.string.detail_stats_hr_minmax, s.hrMin?.toString() ?: "—", s.hrMax?.toString() ?: "—")).append("\n")
+                    append(ctx.getString(R.string.detail_stats_hc, s.hcRecords)).append("\n")
+                    append(ctx.getString(R.string.detail_stats_hr_samples, s.hr.size))
                 }
-                val fmt = SimpleDateFormat("MM-dd HH:mm", Locale.CHINA)
-                detail.text = if (s.hr.isEmpty()) "无数据"
+                val fmt = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+                detail.text = if (s.hr.isEmpty()) ctx.getString(R.string.detail_no_data)
                 else s.hr.takeLast(8).reversed().joinToString("\n") {
                     "${fmt.format(Date(it.first * 1000))}   ${it.second} bpm"
                 }
@@ -56,99 +56,116 @@ object MetricDetailBinder {
             "body" -> {
                 val latest = s.bodyLatest
                 big.text = latest?.let { "%.1f".format(it.kg) } ?: "—"
-                sub.text = "kg · 最新体成分测量" + (latest?.let { "（${it.day}）" } ?: "")
+                sub.text = if (latest != null) ctx.getString(R.string.detail_sub_body_date, latest.day)
+                else ctx.getString(R.string.detail_sub_body)
                 root.findViewById<View>(R.id.chartBody)?.visibility = View.VISIBLE
-                caption.text = "体重趋势 · ${s.bodySeries.size} 天记录（x 轴按真实时间）"
+                val lo = s.bodySeries.minOfOrNull { it.kg }
+                val hi = s.bodySeries.maxOfOrNull { it.kg }
+                caption.text = if (lo != null && hi != null)
+                    ctx.getString(R.string.detail_caption_body_range, s.bodySeries.size, lo, hi)
+                else ctx.getString(R.string.detail_caption_body, s.bodySeries.size)
                 val ch = root.findViewById<BodyTrendView>(R.id.chartBody)
                 ch.setData(s.bodySeries, MetricStyle.accent(ch, "body"))
+                ch.setLabelColor(MetricStyle.label(ch, "body"))
                 wireTip(root, ch)
-                stats.text = if (latest == null) "暂无体成分记录（体秤数据需要点“导入体重”）"
+                stats.text = if (latest == null) ctx.getString(R.string.detail_body_empty)
                 else buildString {
-                    append("最新 ${"%.1f".format(latest.kg)} kg\n")
+                    append(ctx.getString(R.string.detail_stats_body_latest, latest.kg)).append("\n")
                     latest.bmi?.let { append("BMI %.1f\n".format(it)) }
-                    latest.fatPct?.let { append("体脂 %.1f%%\n".format(it)) }
-                    BodyMath.change(s.bodySeries)?.let { append("区间变化 %+.1f kg\n".format(it)) }
-                    append("有记录的 ${s.bodySeries.size} 天")
+                    latest.fatPct?.let { append(ctx.getString(R.string.detail_stats_body_fat, it)).append("\n") }
+                    BodyMath.change(s.bodySeries)?.let { append(ctx.getString(R.string.detail_stats_body_change, it)).append("\n") }
+                    append(ctx.getString(R.string.detail_stats_body_days, s.bodySeries.size))
                 }
-                detail.text = if (s.bodySeries.isEmpty()) "无数据"
+                detail.text = if (s.bodySeries.isEmpty()) ctx.getString(R.string.detail_no_data)
                 else s.bodySeries.takeLast(8).reversed().joinToString("\n") { p ->
                     "${p.day}  %.1f kg".format(p.kg) +
-                        (p.fatPct?.let { "  体脂 %.1f%%".format(it) } ?: "") +
+                        (p.fatPct?.let { ctx.getString(R.string.detail_detail_body_fat, it) } ?: "") +
                         (p.bmi?.let { "  BMI %.1f".format(it) } ?: "")
                 }
             }
             "sleep" -> {
                 big.text = hhmm(s.sleepMin)
-                sub.text = "最近一晚最长睡眠"
+                sub.text = ctx.getString(R.string.detail_sub_sleep)
                 root.findViewById<View>(R.id.chartSleep)?.visibility = View.VISIBLE
-                caption.text = "近 ${s.sleepWeek.map { it.label }.distinct().size} 晚 · ${s.sleepWeek.size} 段（18:00→12:00）"
+                caption.text = ctx.getString(
+                    R.string.detail_caption_sleep,
+                    s.sleepWeek.map { it.label }.distinct().size, s.sleepWeek.size)
                 val ch = root.findViewById<SleepBarsView>(R.id.chartSleep)
                 ch.setData(s.sleepWeek, MetricStyle.accent(ch, "sleep"))
-                ch.setLabelColors(MetricStyle.label(ch, "sleep"), ch.m3("colorInverseSurface"))
+                ch.setLabelColors(MetricStyle.label(ch, "sleep"), 0)
                 wireTip(root, ch)
                 val st = s.nightStages
                 val bar = root.findViewById<StageBarView>(R.id.stageBar)
                 if (st != null && st.hasData) {
                     bar.visibility = View.VISIBLE
+                    bar.contentDescription = ctx.getString(R.string.cd_stage_bar)
                     bar.setData(st.rows.associate { it.stage to it.minutes }, MetricStyle.accent(bar, "sleep"))
                 }
                 stats.text = buildString {
                     if (s.sleepWeek.isNotEmpty()) {
-                        append("近 ${s.sleepWeek.size} 晚\n")
-                        append("最长 ${hhmm(s.sleepWeek.maxOf { dur(it) })}\n")
-                        append("平均 ${hhmm(s.sleepWeek.map { dur(it) }.average())}\n")
+                        append(ctx.getString(R.string.detail_stats_sleep_nights, s.sleepWeek.map { it.label }.distinct().size)).append("\n")
+                        append(ctx.getString(R.string.detail_stats_sleep_longest, hhmm(s.sleepWeek.maxOf { dur(it) }))).append("\n")
+                        append(ctx.getString(R.string.detail_stats_sleep_avg, hhmm(s.sleepWeek.map { dur(it) }.average()))).append("\n")
                     }
                     if (st != null && st.hasData) {
-                        append("\n最近一晚分期（${st.totalMinutes} 分钟，效率 ${"%.0f".format(st.efficiency)}%）\n")
-                        for (r in st.rows) append(StageMath.line(r)).append("\n")
+                        append("\n").append(ctx.getString(R.string.detail_stats_stages_header, st.totalMinutes, st.efficiency)).append("\n")
+                        for (r in st.rows) {
+                            append(ctx.getString(R.string.detail_stage_line, ctx.stageName(r.stage), r.minutes, Math.round(r.pct))).append("\n")
+                        }
                     } else {
-                        append("\n最近一晚无分期数据（小米未写 stages）\n")
+                        append("\n").append(ctx.getString(R.string.detail_stats_stages_none)).append("\n")
                     }
                     append("\n")
-                    append(StageMath.nightLine(s.respRateLatest, s.hrvLatest))
-                    if (s.respRateLatest == null && s.hrvLatest == null) append("（设备未提供）")
+                    val rr = s.respRateLatest?.let { "%.0f/min".format(it) } ?: "—"
+                    val hv = s.hrvLatest?.let { "%.0fms".format(it) } ?: "—"
+                    append(ctx.getString(R.string.stage_night_line, rr, hv))
+                    if (s.respRateLatest == null && s.hrvLatest == null) append(ctx.getString(R.string.detail_device_not_provided))
                 }
-                detail.text = if (s.sleepWeek.isEmpty()) "无数据"
+                detail.text = if (s.sleepWeek.isEmpty()) ctx.getString(R.string.detail_no_data)
                 else s.sleepWeek.reversed().joinToString("\n") { n ->
                     "${n.label}  ${clock(n.start)} → ${clock(n.end)}  ${hhmm(dur(n))}"
                 }
             }
             "spo2" -> {
                 big.text = s.spo2.lastOrNull()?.let { "%.0f".format(it) } ?: "—"
-                sub.text = "% · 近 24 小时最新"
+                sub.text = ctx.getString(R.string.detail_sub_spo2)
                 root.findViewById<View>(R.id.chartSpo2)?.visibility = View.VISIBLE
-                caption.text = "近 24 小时采样（虚线 90%）"
+                caption.text = ctx.getString(R.string.detail_caption_spo2)
                 val ch = root.findViewById<Spo2RangeView>(R.id.chartSpo2)
                 ch.setData(s.spo2, MetricStyle.accent(ch, "spo2"))
-                ch.setTooltipColors(ch.m3("colorInverseSurface"))
+                ch.setWarnColor(ch.m3("colorError"))
                 ch.setLabelColor(MetricStyle.label(ch, "spo2"))
                 wireTip(root, ch)
-                stats.text = if (s.spo2.isEmpty()) "近 24h 无样本"
+                stats.text = if (s.spo2.isEmpty()) ctx.getString(R.string.detail_stats_spo2_none)
                 else buildString {
                     val sorted = s.spo2.sorted()
                     val base = sorted[sorted.size / 2]
-                    append("近 24h ${s.spo2.size} 样本\n")
-                    append("中位基线 ${"%.0f".format(base)}% · 最低 ${"%.0f".format(s.spo2.min())}%\n")
-                    append("低于 90% 的样本 ${s.spo2.count { it < 90 }}")
+                    append(ctx.getString(R.string.detail_stats_spo2_samples, s.spo2.size)).append("\n")
+                    append(ctx.getString(R.string.detail_stats_spo2_base_min, base, s.spo2.min())).append("\n")
+                    append(ctx.getString(R.string.detail_stats_spo2_below, s.spo2.count { it < 90 }))
                 }
-                detail.text = if (s.spo2.isEmpty()) "无数据"
-                else "低于 90% 时小米手环会在次日报告；本 app 只做读取与写入，不改数据。"
+                detail.text = if (s.spo2.isEmpty()) ctx.getString(R.string.detail_no_data)
+                else ctx.getString(R.string.detail_detail_spo2_note)
             }
             else -> {
                 big.text = if (s.steps > 0) "%,d".format(s.steps) else "—"
-                sub.text = "步 · 今日（目标 ${"%,d".format(Snapshot.STEP_GOAL)}）"
+                sub.text = ctx.getString(R.string.detail_sub_steps, "%,d".format(Snapshot.STEP_GOAL))
                 root.findViewById<View>(R.id.chartSteps)?.visibility = View.VISIBLE
-                caption.text = "今日目标完成度"
-                root.findViewById<StepsRingView>(R.id.chartSteps)
-                    .setData(s.steps, Snapshot.STEP_GOAL, MetricStyle.accent(root, "steps"))
+                caption.text = ctx.getString(R.string.detail_caption_steps)
+                val stepsChart = root.findViewById<StepsRingView>(R.id.chartSteps)
+                stepsChart.setData(s.steps, Snapshot.STEP_GOAL, MetricStyle.accent(stepsChart, "steps"))
+                stepsChart.setLabelColors(
+                    MetricStyle.onContainer(stepsChart, "steps"),
+                    MetricStyle.label(stepsChart, "steps"),
+                )
                 val pct = (s.steps.toDouble() / Snapshot.STEP_GOAL * 100).toInt()
                 stats.text = buildString {
-                    append("完成 $pct%\n")
-                    append("距离 %.2f km\n".format(s.distanceKm))
-                    append("消耗 %.0f kcal\n".format(s.kcal))
-                    append("还差 ${"%,d".format((Snapshot.STEP_GOAL - s.steps).coerceAtLeast(0))} 步")
+                    append(ctx.getString(R.string.detail_stats_steps_done, pct)).append("\n")
+                    append(ctx.getString(R.string.detail_stats_steps_km, s.distanceKm)).append("\n")
+                    append(ctx.getString(R.string.detail_stats_steps_kcal, s.kcal)).append("\n")
+                    append(ctx.getString(R.string.detail_stats_steps_left, "%,d".format((Snapshot.STEP_GOAL - s.steps).coerceAtLeast(0))))
                 }
-                detail.text = "步数来自 Health Connect 今日聚合；小米手环数据由本 app 定时写入。"
+                detail.text = ctx.getString(R.string.detail_detail_steps_note)
             }
         }
     }
@@ -169,7 +186,7 @@ object MetricDetailBinder {
 
     private fun wireTip(root: View, v: View) {
         val tip = root.findViewById<TextView>(R.id.metricTip) ?: return
-        styleTooltip(tip, MetricStyle.onContainer(v, metricOf(v)), MetricStyle.container(v, metricOf(v)))
+        styleTooltip(tip, tip.m3("colorInverseSurface"), tip.m3("colorInverseOnSurface"))
         val show = { t: String? ->
             tip.text = t
             tip.visibility = if (t == null) View.INVISIBLE else View.VISIBLE

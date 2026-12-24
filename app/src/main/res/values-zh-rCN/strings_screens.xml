@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screen_login_qr_loading">正在获取二维码…</string>
+    <string name="screen_login_web_button">账号密码登录（网页）</string>
+    <string name="screen_login_success_web">登录成功，已恢复同步。</string>
+    <string name="screen_login_qr_hint">用「小米运动健康」或「小米账号」App 扫上面的二维码（%1$d 秒内）</string>
+    <string name="screen_login_qr_timeout">扫码超时。点开这个页面重试即可。</string>
+    <string name="screen_login_success_user">登录成功（userId=%1$s），已恢复同步。</string>
+    <string name="screen_login_failed">失败：%1$s</string>
+
+    <string name="screen_weblogin_hint">在下面的页面登录小米账号（账号密码或短信验证码）。登录成功会自动保存并恢复同步。</string>
+    <string name="screen_weblogin_blocked">已拦截跳转：%1$s</string>
+    <string name="screen_weblogin_network_error">网络错误：%1$s（返回可重试）</string>
+    <string name="screen_weblogin_success_user">登录成功（userId=%1$s），已恢复同步。</string>
+    <string name="screen_weblogin_toast_success">登录成功</string>
+
+    <string name="screen_fix_all_granted">权限都在，已触发一次同步。</string>
+    <string name="screen_fix_need_permissions">需要恢复 Health Connect 权限（%1$d 项：%2$s），请在弹窗里点“允许”。</string>
+    <string name="screen_fix_granted_syncing">已恢复权限，正在同步…</string>
+    <string name="screen_fix_still_denied">还有 %1$d 项被拒绝：%2$s\n可再点一次通知，或到 系统设置 → 应用 → Health Connect → 应用权限 里打开。</string>
+
+    <string name="screen_rationale_text">HC Bridge 读取你的健康数据（步数/距离/卡路里/心率/睡眠/血氧/呼吸率/体重），只写成本地 JSON 到 /sdcard/Download/hc-bridge/，供 Termux 侧脚本读取，不上传任何服务器。</string>
+
+    <string name="screen_gate_too_many_try_again">尝试过多，请 %1$d 秒后再试</string>
+    <string name="screen_gate_enter_password">请输入管理员密码</string>
+    <string name="screen_gate_locked_seconds">尝试过多，已锁定 %1$d 秒</string>
+    <string name="screen_gate_wrong_password">密码不正确</string>
+    <string name="screen_gate_totp_locked_seconds">动态码连续不正确，已锁定 %1$d 秒</string>
+    <string name="screen_gate_totp_invalid">动态码不正确或已用过，请等下一个 30 秒</string>
+    <string name="screen_gate_no_screen_lock">这台设备没有锁屏</string>
+    <string name="screen_gate_cannot_open_lock">无法打开屏幕锁</string>
+
+    <string name="screen_consent_device_failed">屏幕锁未通过</string>
+    <string name="screen_consent_gate_setup_title">先在 MCP 管理里设置管理员密码</string>
+    <string name="screen_consent_gate_verify_title">先验证管理员身份</string>
+    <string name="screen_consent_gate_setup_hint">同意页会发放令牌，必须有管理员密码。打开 MCP 管理设置密码后，请在管理页的「待确认请求」里允许或拒绝。</string>
+    <string name="screen_consent_gate_hint">允许/拒绝授权会发放令牌，只有管理员能点。</string>
+    <string name="screen_consent_device_title">授权 MCP 客户端</string>
+    <string name="screen_consent_device_desc">验证身份后才能允许或拒绝</string>
+    <string name="screen_consent_title">授权请求</string>
+    <string name="screen_consent_invalid">请求已失效，请回到浏览器重新发起。</string>
+    <string name="screen_consent_expired">请求已过期，请回到浏览器重新发起。</string>
+    <string name="screen_consent_already_approved">这条请求已经允许过，请回到浏览器刷新页面。</string>
+    <string name="screen_consent_already_denied">这条请求已经拒绝过，请回到浏览器刷新页面。</string>
+    <string name="screen_consent_already_handled">这条请求已经处理过，请回到浏览器重新发起。</string>
+    <string name="screen_consent_client_unavailable">客户端不可用（可能已被吊销），请回到浏览器重新发起。</string>
+    <string name="screen_consent_client_pending">该客户端待批准，请先在 MCP 管理里批准后再授权。</string>
+    <string name="screen_consent_title_client">「%1$s」请求授权</string>
+    <string name="screen_consent_detail">回调 %1$s\nscope %2$s\n可用工具 %3$d 个\n还剩 %4$d 秒过期</string>
+    <string name="screen_consent_host_unparsed">（无法解析）</string>
+    <string name="screen_consent_approved">已允许。回到浏览器刷新页面即可继续（授权码 5 分钟内有效）。</string>
+    <string name="screen_consent_denied">已拒绝。回到浏览器刷新页面即可看到结果。</string>
+
+    <string name="screen_admin_page_load_failed">管理页加载失败：%1$s</string>
+    <string name="screen_admin_render_crashed">管理页渲染进程异常，已锁定</string>
+    <string name="screen_admin_session_locked">管理会话已锁定，请重新解锁</string>
+    <string name="screen_admin_not_ready">管理页还没就绪</string>
+    <string name="screen_admin_bad_params">参数不合法</string>
+    <string name="screen_admin_gate_setup_title">设置管理员密码</string>
+    <string name="screen_admin_gate_unlock_title">解锁 MCP 管理</string>
+    <string name="screen_admin_gate_setup_hint">第一次进入：先设一个管理员密码（至少 %1$d 位）。它保护静态 key、客户端批准、工具策略与审计。</string>
+    <string name="screen_admin_gate_hint">管理页可以发放静态 key、批准客户端、改策略与查看审计。先验证身份。</string>
+    <string name="screen_admin_password_hint_setup">管理员密码（至少 %1$d 位）</string>
+    <string name="screen_admin_password_hint">管理员密码</string>
+    <string name="screen_admin_password_too_short">密码至少 %1$d 位</string>
+    <string name="screen_admin_password_mismatch">两次输入不一致</string>
+    <string name="screen_admin_password_set">管理员密码已设置</string>
+    <string name="screen_admin_device_desc">验证身份后才能管理 MCP</string>
+    <string name="screen_admin_load_timeout">管理页加载超时，请点重试</string>
+</resources>

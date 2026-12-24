@@ -24,7 +24,7 @@
             android:orientation="vertical">
 
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
@@ -36,7 +36,7 @@
                     android:layout_height="wrap_content"
                     android:clickable="false"
                     android:minHeight="32dp"
-                    android:text="检查中"
+                    android:text="@string/status_checking"
                     android:textAppearance="?attr/textAppearanceLabelMedium"
                     app:chipCornerRadius="8dp"
                     app:chipStrokeWidth="0dp"
@@ -48,7 +48,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
                     android:layout_weight="1"
-                    android:text="同步 —"
+                    android:text="@string/sync_placeholder"
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
@@ -81,15 +81,16 @@
                             android:id="@+id/sparkCaption"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:maxLines="1"
+                            android:maxLines="2"
                             android:ellipsize="end"
                             android:layout_weight="1"
-                            android:text="近 24 小时心率"
+                            android:text="@string/caption_hr_24h"
                             android:textAppearance="?attr/textAppearanceLabelLarge"
                             android:textColor="?attr/colorOnSurfaceVariant" />
 
                         <TextView
                             android:id="@+id/ovTip"
+                        android:layout_marginStart="8dp"
                         android:maxWidth="200dp"
                         android:maxLines="2"
                         android:ellipsize="end"
@@ -115,7 +116,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="查看心率详情 ›"
+                        android:text="@string/link_hr_details"
                         android:textAppearance="?attr/textAppearanceLabelMedium"
                         android:textColor="?attr/colorPrimary" />
                 </LinearLayout>
@@ -150,7 +151,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="今日"
+                        android:text="@string/label_today"
                         android:textAppearance="?attr/textAppearanceTitleMedium" />
 
                     <LinearLayout
@@ -175,7 +176,7 @@
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="步数"
+                                android:text="@string/label_steps"
                                 android:textAppearance="?attr/textAppearanceBodySmall"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
@@ -196,7 +197,7 @@
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="睡眠"
+                                android:text="@string/label_sleep"
                                 android:textAppearance="?attr/textAppearanceBodySmall"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
@@ -217,7 +218,7 @@
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="平均心率"
+                                android:text="@string/label_avg_hr"
                                 android:textAppearance="?attr/textAppearanceBodySmall"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
@@ -243,7 +244,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="需要处理"
+                        android:text="@string/section_needs_attention"
                         android:textAppearance="?attr/textAppearanceTitleMedium" />
 
                     <LinearLayout
@@ -266,7 +267,11 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="立即同步" />
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:paddingLeft="12dp"
+                    android:paddingRight="12dp"
+                    android:text="@string/action_sync_now" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnDump"
@@ -275,7 +280,11 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
-                    android:text="读取 HC" />
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:paddingLeft="12dp"
+                    android:paddingRight="12dp"
+                    android:text="@string/action_read_hc" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

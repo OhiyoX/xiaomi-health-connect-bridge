@@ -37,23 +37,32 @@ MetricDetailActivity  二级页：MaterialToolbar + 返回箭头 + 大数值 + �
 
 | 指标 | 语义 | 图形 | 交互 |
 |---|---|---|---|
-| 心率 | 连续趋势 | 折线 + 面积 | 按住/拖动 → 十字线 + `HH:mm · bpm` tooltip |
-| 睡眠 | 每晚一段 | actogram：纵轴 18:00→12:00，柱 = 入睡→起床 | 点某晚 → 高亮 + `MM-dd 23:14–07:30 8h16m` |
-| 血氧 | 贴顶、偶发掉点 | 点阵 + 90% 阈值线（<90 变红） | 点某点 → 该样本百分比 |
+| 心率 | 连续趋势 | 折线 + 渐变面积（sparkline）；详情补网格与 min/mid/max 刻度 | 按住/拖动 → 竖线 + 吸附圆环 + `HH:mm · bpm` tooltip |
+| 睡眠 | 一晚一段或数段 | actogram：纵轴 18:00→12:00，**一晚一列（按醒来日期归属）**，同晚多段并排画 | 点某晚 → 整列高亮 + `MM-dd 23:14–07:30` / 多段总时长与各段起止 |
+| 血氧 | 贴顶、偶发掉点 | min–max 降采样点阵 + 90% 基线（<90 菱形 + colorError） | 点某点 → 该样本百分比 |
 | 步数 | 配额型 | 目标圆环 + 中心数字 | —（数值本身已在环心） |
+| 体成分 | 稀疏时间序列 | 点 + 连线，x 轴按真实时间比例，详情补 min/mid/max 刻度 | 触摸吸附最近点 |
 
-统一文字规格：图形内刻度按 **labelSmall→bodyMedium** 量级绘制（最终 14sp + 0.01 letterSpacing）；
-tooltip 固定在**卡片标题行右侧**、4dp 圆角，**配色跟随所在卡片**——底 = 该卡 `onXxxContainer`、文字 = 该卡 `XxxContainer`；
-图面只保留竖向虚线 + 吸附圆环，不画气泡。
+统一文字规格（2026-12-25，按 refs 的 data-viz 重做，见 `ChartKit.kt`）：图形尺寸全部走 dp/sp（旧实现用裸 px，640dpi 上点细到看不见）；
+刻度 11sp 等宽数字（tnum）、网格/基线 1dp 实线、数据线 2dp 圆角、点 2.8dp；
+文字只用 `onSurface` / `onSurfaceVariant`，不穿数据色；
+tooltip 固定在**卡片标题行右侧**、4dp 圆角，底 `inverseSurface`、字 `inverseOnSurface`（M3 规范配色，不再跟随卡片容器色）。
+图面只保留竖向引导线 + 吸附标记，不画气泡。
+
+**一天多段睡眠（2026-12-25 修）**：旧实现按「开始日期」分组，23:16 入睡与 00:31 入睡的两条都落在同一天列，柱子上下一叠看不见。
+现在 `SleepMath.dedupe` 统一做「醒来日期归属」（中午 12:00 前入睡算当天，之后算次日）并把凌晨段时间平移到「当晚 18:00 起」坐标；
+同一晚真正不重叠的多段（如夜间 + 另一段）由 `SleepBarsView` 在该列内均分并排画，保留 2dp 缝；tooltip 多段时列出各段起止。
 
 ## 4. 颜色（按官方角色，不做装饰性用色）
 
-一度试过"每个指标一个容器色块"，但那属于自创用色。**现行规则**：
-- 卡片一律 `?attr/colorSurfaceContainer`（M3 filled card），圆角 12dp，无描边；
-- 图表 accent 跟随所在容器的配对角色（例：卡片 `primaryContainer` → 图线 `onPrimaryContainer`），
-  仍全部是官方角色，不出现自造色值；异常值（血氧 < 90%）用 `colorError`；
-- 数据页四类指标各用一组官方容器角色（primary / tertiary / secondary / surfaceContainerHighest）做"类别色"，
-  文字取对应 `onXxxContainer`，保证配对对比度；
+一度试过"每个指标一个容器色块"，但动态深色下睡眠卡会被渲成浅底（`colorTertiaryContainer` 解析链异常），
+而且这属于自创用色。**现行规则（2026-12-25 起）**：
+- **所有数据卡片统一** `?attr/colorSurfaceContainer`（中性底），圆角 12dp，无描边；
+  数值 `colorOnSurface`、副文/刻度 `colorOnSurfaceVariant`；
+- 每个指标只留**一条 accent**（`MetricStyle` 唯一定义）：心率/步数 `colorPrimary`、血氧 `colorSecondary`、
+  睡眠 `colorTertiary`、体成分 `colorOnSurface`；accent 与卡片底对比度 < 3:1 时自动按底色亮度兜底；
+- 异常值（血氧 < 90%）用 `colorError` + 菱形形状（不只靠颜色）；
+- tooltip 用 `colorInverseSurface` / `colorInverseOnSurface`，不再复用指标容器色；
 - 文字只用角色：`colorOnSurface` / `colorOnSurfaceVariant` / `colorOnXxxContainer`（仅 chip 等容器组件）；
 - 字号用 M3 type scale 的角色，不自定义：卡片数值 `titleLarge`、副文 `bodySmall`、分组标题 `titleMedium`、
   详情大数 `displaySmall`、图表刻度与浮层 `labelSmall`（11sp）。
@@ -128,8 +137,8 @@ min–max / LTTB 降采样对比、ODI3/T90 临床口径。
 
 | 新增 | 语义 | 图形 | 颜色 |
 | --- | --- | --- | --- |
-| 数据页「体成分」卡 | **稀疏时间序列**（5 年约 30 次称重） | `BodyTrendView`：点 + 连线；x 轴按**真实时间比例**；只标 min/max；触摸吸附最近点 | `colorSurfaceContainerHigh` / `colorOnSurface`（官方角色，与步数的 Highest 区分） |
-| 睡眠详情「分期」 | 一晚的构成比 | `StageBarView`：横向堆叠条 深→浅→REM→清醒，宽度=占比 | 睡眠容器 on-color 的 100/70/45/25% 透明度层次，不自造 RGB |
+| 数据页「体成分」卡 | **稀疏时间序列**（5 年约 30 次称重） | `BodyTrendView`：点 + 连线；x 轴按**真实时间比例**；只标 min/max；触摸吸附最近点 | 卡片 `colorSurfaceContainer` / accent `colorOnSurface` |
+| 睡眠详情「分期」 | 一晚的构成比 | `StageBarView`：横向堆叠条 深→浅→REM→清醒，宽度=占比，段间 2dp 缝 | 睡眠 accent 的 100/70/45/25% 透明度层次，不自造 RGB |
 | 睡眠详情「夜间生理」 | 两个标量 + 近 7 晚 | 纯文本（`呼吸率 17/min · HRV 33ms`），不抢主图 | 角色文字色 |
 
 为什么体成分用**真实时间比例**而不是等距下标：等距会把"相隔半年"和"相隔一天"画成一样宽，
@@ -145,8 +154,9 @@ min–max / LTTB 降采样对比、ODI3/T90 临床口径。
 ## 11. 单一来源（避免重复实现）
 
 - `MetricStyle`：每个指标的「卡片容器色 / on-container / 图上 accent / 刻度色」只在这里定义一次；
-  数据页卡片、详情页、平板右栏全都调它（accent 会校验与容器对比度，<3:1 时按底色亮度兜底）。
-- `styleTooltip(tip)`：全 app 唯一的 tooltip 样式（`md_inverse_surface` 底 + `md_inverse_on_surface` 字 + 4dp 圆角 + labelMedium）。
+  数据页卡片、详情页、平板右栏全都调它（accent 会校验与卡片底对比度，<3:1 时按底色亮度兜底）。
+  2026-12-25 起所有指标容器都是 `colorSurfaceContainer`，accent 只取各自角色。
+- `styleTooltip(tip, bg, fg)`：全 app 唯一的 tooltip 样式（底 `colorInverseSurface`、字 `colorInverseOnSurface`、4dp 圆角、labelMedium）。
   注意**先 setTextAppearance 再 setTextColor**，否则颜色会被外观覆盖（踩过）。
 - `MetricDetailBinder`：详情渲染唯一实现，手机二级页与平板右栏共用。
 
@@ -159,7 +169,23 @@ min–max / LTTB 降采样对比、ODI3/T90 临床口径。
     长按永远检测不到（这是「拖动完全不动」的根因）；图表只在**明显横向**拖动时才抢，抬手释放。
 - 顺序持久化：业务键存在**资源键 tag**（`R.id.tag_reorder_key`）上，不能用 `View.tag`
   （卡片着色写过 `card.tag = fg`，会把它覆盖掉 → 松手读不到键、顺序静默丢失）；启动时 `applyCardOrder()` 按 Prefs 重排。
-- 血氧点阵：均值点半径 5px、选中 10px，min–max 带宽 7px（之前偏小）。
+- 血氧点阵：2.2dp 圆点 + 桶内跨度 ≥1% 的 2.4dp 竖条（min–max 降采样）；选中放大标记。
 - 图表 tooltip 统一：卡片标题行右侧一个 `TextView`，抬手后自动消除（血氧 1.5s、心率 140ms 淡出、睡眠 1.8s）；
-  三个图表都必须回调 `onSelect(null)`，否则会留下一个永不消失的值（血氧曾如此）。
+  四个图表（心率/血氧/睡眠/体成分）都必须回调 `onSelect(null)`，否则会留下一个永不消失的值。
+- 按钮间距：同一行相邻的 MaterialButton 之间统一 `layout_marginStart="8dp"`（设置页回补、账号操作、MCP 提示、token 保存、日志、语言切换均适用）。
 - 副设备（secondary）不再提示「小米账号未配置」——它从自建服务拉数据。
+
+## 13. i18n 与语言切换（2026-12-25）
+
+按 Android 标准 per-app language 规范：
+- 默认资源 `res/values/strings*.xml` 为**英文**；`res/values-zh-rCN/strings*.xml` 为**简体中文**（键集完全一致）。
+  字符串按屏幕拆文件：`strings.xml`（主界面/详情/布局）、`strings_screens.xml`（登录/修复/同意页/管理员门）、
+  `strings_notify.xml`（通知与同步状态）、`strings_native_admin.xml`（隐藏的原生管理回退页）。
+- `res/xml/locales_config.xml` 声明 `en`、`zh-CN`，manifest `android:localeConfig` 指向它（Android 13+ 系统设置里也可见应用语言）。
+  manifest 加 AppCompat 的 `AppLocalesMetadataHolderService`（`autoStoreLocales=true`）负责 Android 12 及以下的持久化。
+- 设置页「语言」用 `MaterialButtonToggleGroup` 三选一：跟随系统 / 简体中文 / English；
+  切换调 `AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(...))`（跟随系统传空列表）。
+- 纯逻辑层（`logic/`，JVM 单测覆盖）不依赖 Android 资源：格式化函数保留默认中文参数供测试与日志用，
+  界面层传本地化标签/模板（例：`BodyMath.summaryLine(..., fatLabel)`、`SleepMath.tooltip(..., multiPattern)`、
+  `Ui.kt` 的 `stageName` / `hcPermissionsDescribe` / `syncDiagnosis`）。
+- 不在本次范围：内嵌的管理页 WebView（`assets/admin/` 共享 SPA）仍为中文；协议 JSON、审计码与内部日志不翻译。

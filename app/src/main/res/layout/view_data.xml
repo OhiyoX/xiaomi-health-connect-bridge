@@ -23,7 +23,7 @@
             android:id="@+id/dataSub"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="本机 Health Connect"
+            android:text="@string/data_sub_on_device"
             android:textAppearance="?attr/textAppearanceBodySmall"
             android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -63,7 +63,7 @@
                         android:id="@+id/stepsValue"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="步数 —"
+                        android:text="@string/steps_placeholder"
                         android:textAppearance="?attr/textAppearanceTitleLarge" />
 
                     <TextView
@@ -80,6 +80,7 @@
 
                 <id.harness.hcbridge.StepsRingView
                     android:id="@+id/stepsChart"
+                    android:layout_marginStart="8dp"
                     android:layout_width="88dp"
                     android:layout_height="88dp" />
             </LinearLayout>
@@ -119,10 +120,11 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="心率 —"
+                            android:text="@string/hr_placeholder"
                             android:textAppearance="?attr/textAppearanceTitleLarge" />
                                             <TextView
                             android:id="@+id/hrTip"
+                            android:layout_marginStart="8dp"
                         android:maxWidth="200dp"
                         android:maxLines="2"
                         android:ellipsize="end"
@@ -193,10 +195,11 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="血氧 —"
+                            android:text="@string/spo2_placeholder"
                             android:textAppearance="?attr/textAppearanceTitleLarge" />
                                             <TextView
                             android:id="@+id/spo2Tip"
+                            android:layout_marginStart="8dp"
                         android:maxWidth="200dp"
                         android:maxLines="2"
                         android:ellipsize="end"
@@ -267,10 +270,11 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="睡眠 —"
+                            android:text="@string/sleep_placeholder"
                             android:textAppearance="?attr/textAppearanceTitleLarge" />
                                             <TextView
                             android:id="@+id/sleepTip"
+                            android:layout_marginStart="8dp"
                         android:maxWidth="200dp"
                         android:maxLines="2"
                         android:ellipsize="end"
@@ -341,11 +345,12 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="体成分 —"
+                            android:text="@string/body_placeholder"
                             android:textAppearance="?attr/textAppearanceTitleLarge" />
 
                         <TextView
                             android:id="@+id/bodyTip"
+                            android:layout_marginStart="8dp"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:background="@drawable/bg_tooltip"

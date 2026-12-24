@@ -35,13 +35,16 @@ class FixActivity : Activity() {
             checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED
         }
         if (missing.isEmpty()) {
-            tv.text = "权限都在，已触发一次同步。"
+            tv.text = getString(R.string.screen_fix_all_granted)
             SyncWorker.runNow(this)
             tv.postDelayed({ finish() }, 1200)
             return
         }
-        tv.text = "需要恢复 Health Connect 权限（${missing.size} 项：" +
-            id.harness.hcbridge.logic.HcPermissions.describe(missing, 6) + "），请在弹窗里点“允许”。"
+        tv.text = getString(
+            R.string.screen_fix_need_permissions,
+            missing.size,
+            hcPermissionsDescribe(missing, 6),
+        )
         requestPermissions(missing.toTypedArray(), REQ)
     }
 
@@ -53,13 +56,16 @@ class FixActivity : Activity() {
         }
         if (missing.isEmpty()) {
             AppLog.log(this, "perm", "权限已恢复")
-            tv.text = "已恢复权限，正在同步…"
+            tv.text = getString(R.string.screen_fix_granted_syncing)
             SyncWorker.runNow(this)
             tv.postDelayed({ finish() }, 1500)
         } else {
             AppLog.log(this, "perm", "仍被拒绝：${missing.joinToString(", ")}")
-            tv.text = "还有 ${missing.size} 项被拒绝：${missing.joinToString(", ")}\n" +
-                "可再点一次通知，或到 系统设置 → 应用 → Health Connect → 应用权限 里打开。"
+            tv.text = getString(
+                R.string.screen_fix_still_denied,
+                missing.size,
+                missing.joinToString(", "),
+            )
         }
     }
 }

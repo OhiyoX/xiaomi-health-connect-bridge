@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screen_login_qr_loading">Getting QR code…</string>
+    <string name="screen_login_web_button">Sign in with password (web)</string>
+    <string name="screen_login_success_web">Signed in. Sync restored.</string>
+    <string name="screen_login_qr_hint">Scan the QR code above with the Mi Fitness or Mi Account app (within %1$d seconds)</string>
+    <string name="screen_login_qr_timeout">QR code scan timed out. Open this page again to retry.</string>
+    <string name="screen_login_success_user">Signed in (userId=%1$s). Sync restored.</string>
+    <string name="screen_login_failed">Failed: %1$s</string>
+
+    <string name="screen_weblogin_hint">Sign in to your Xiaomi account on the page below (password or SMS code). After sign-in, credentials are saved automatically and sync resumes.</string>
+    <string name="screen_weblogin_blocked">Blocked redirect: %1$s</string>
+    <string name="screen_weblogin_network_error">Network error: %1$s (go back to retry)</string>
+    <string name="screen_weblogin_success_user">Signed in (userId=%1$s). Sync restored.</string>
+    <string name="screen_weblogin_toast_success">Signed in</string>
+
+    <string name="screen_fix_all_granted">All permissions are present. Sync triggered.</string>
+    <string name="screen_fix_need_permissions">Health Connect permissions must be restored (%1$d: %2$s). Tap &quot;Allow&quot; in the dialog.</string>
+    <string name="screen_fix_granted_syncing">Permissions restored. Syncing…</string>
+    <string name="screen_fix_still_denied">%1$d permissions are still denied: %2$s\nTap the notification again, or open System settings → Apps → Health Connect → App permissions.</string>
+
+    <string name="screen_rationale_text">HC Bridge reads your health data (steps/distance/calories/heart rate/sleep/blood oxygen/respiratory rate/weight) and only writes a local JSON file to /sdcard/Download/hc-bridge/ for Termux scripts to read. Nothing is uploaded to any server.</string>
+
+    <string name="screen_gate_too_many_try_again">Too many attempts. Try again in %1$d seconds.</string>
+    <string name="screen_gate_enter_password">Enter the admin password</string>
+    <string name="screen_gate_locked_seconds">Too many attempts. Locked for %1$d seconds.</string>
+    <string name="screen_gate_wrong_password">Incorrect password</string>
+    <string name="screen_gate_totp_locked_seconds">Too many incorrect codes. Locked for %1$d seconds.</string>
+    <string name="screen_gate_totp_invalid">Incorrect or already used code. Wait for the next 30 seconds.</string>
+    <string name="screen_gate_no_screen_lock">This device has no screen lock</string>
+    <string name="screen_gate_cannot_open_lock">Could not open the screen lock</string>
+
+    <string name="screen_consent_device_failed">Screen lock failed</string>
+    <string name="screen_consent_gate_setup_title">Set the admin password in MCP admin first</string>
+    <string name="screen_consent_gate_verify_title">Verify admin identity first</string>
+    <string name="screen_consent_gate_setup_hint">The consent page issues tokens, so an admin password is required. Open MCP admin and set a password, then allow or deny in Pending requests.</string>
+    <string name="screen_consent_gate_hint">Allowing or denying issues a token. Only an admin can tap.</string>
+    <string name="screen_consent_device_title">Authorize MCP client</string>
+    <string name="screen_consent_device_desc">Verify your identity to allow or deny</string>
+    <string name="screen_consent_title">Authorization request</string>
+    <string name="screen_consent_invalid">This request is no longer valid. Start it again from the browser.</string>
+    <string name="screen_consent_expired">This request has expired. Start it again from the browser.</string>
+    <string name="screen_consent_already_approved">This request was already allowed. Refresh the page in the browser.</string>
+    <string name="screen_consent_already_denied">This request was already denied. Refresh the page in the browser.</string>
+    <string name="screen_consent_already_handled">This request was already handled. Start it again from the browser.</string>
+    <string name="screen_consent_client_unavailable">This client is unavailable (it may be revoked). Start again from the browser.</string>
+    <string name="screen_consent_client_pending">This client is pending approval. Approve it in MCP admin first.</string>
+    <string name="screen_consent_title_client">%1$s requests authorization</string>
+    <string name="screen_consent_detail">Callback %1$s\nscope %2$s\n%3$d tools available\nExpires in %4$d seconds</string>
+    <string name="screen_consent_host_unparsed">(cannot parse)</string>
+    <string name="screen_consent_approved">Allowed. Refresh the page in the browser to continue (the authorization code is valid for 5 minutes).</string>
+    <string name="screen_consent_denied">Denied. Refresh the page in the browser to see the result.</string>
+
+    <string name="screen_admin_page_load_failed">Failed to load admin page: %1$s</string>
+    <string name="screen_admin_render_crashed">Admin page renderer crashed. Locked.</string>
+    <string name="screen_admin_session_locked">The admin session is locked. Unlock again.</string>
+    <string name="screen_admin_not_ready">The admin page is not ready yet</string>
+    <string name="screen_admin_bad_params">Invalid parameters</string>
+    <string name="screen_admin_gate_setup_title">Set admin password</string>
+    <string name="screen_admin_gate_unlock_title">Unlock MCP admin</string>
+    <string name="screen_admin_gate_setup_hint">First time here: set an admin password (at least %1$d characters). It protects static keys, client approvals, tool policies and the audit log.</string>
+    <string name="screen_admin_gate_hint">The admin page issues static keys, approves clients, changes policies and shows the audit log. Verify your identity first.</string>
+    <string name="screen_admin_password_hint_setup">Admin password (at least %1$d characters)</string>
+    <string name="screen_admin_password_hint">Admin password</string>
+    <string name="screen_admin_password_too_short">Password must be at least %1$d characters</string>
+    <string name="screen_admin_password_mismatch">The two entries do not match</string>
+    <string name="screen_admin_password_set">Admin password set</string>
+    <string name="screen_admin_device_desc">Verify your identity to manage MCP</string>
+    <string name="screen_admin_load_timeout">Admin page load timed out. Tap Retry.</string>
+</resources>

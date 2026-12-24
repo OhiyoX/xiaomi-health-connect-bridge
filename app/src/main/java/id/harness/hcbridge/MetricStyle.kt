@@ -6,6 +6,10 @@ import android.graphics.Color
 /**
  * 指标视觉的唯一来源：卡片容器色 / 图上 accent / 刻度色。
  * 数据页卡片与详情页（含平板右栏）都从这里取，避免两处实现各写一套导致配色不一致。
+ *
+ * 2026-12-25 起按 refs（hallmark data-viz / unslop）：卡片统一中性 `colorSurfaceContainer`，
+ * 每个指标只留一条 accent（primary / secondary / tertiary / onSurface）；文字用 onSurface /
+ * onSurfaceVariant，不穿数据色。旧版"每类卡一个容器色"在动态深色下会把睡眠卡渲染成浅底。
  */
 object MetricStyle {
 
@@ -17,12 +21,11 @@ object MetricStyle {
     )
 
     fun of(metric: String): Spec = when (metric) {
-        "steps" -> Spec("colorSurfaceContainerHighest", "colorOnSurface", "colorOnSurface", "colorOnSurfaceVariant")
-        "heart_rate" -> Spec("colorPrimaryContainer", "colorOnPrimaryContainer", "colorOnPrimaryContainer", "colorOnPrimaryContainer")
-        "spo2" -> Spec("colorSecondaryContainer", "colorOnSecondaryContainer", "colorOnSecondaryContainer", "colorOnSecondaryContainer")
-        "sleep" -> Spec("colorTertiaryContainer", "colorOnTertiaryContainer", "colorOnTertiaryContainer", "colorOnTertiaryContainer")
-        // 体成分：官方角色 surfaceContainerHigh（与步数的 Highest 区分），文字用 onSurface
-        "body" -> Spec("colorSurfaceContainerHigh", "colorOnSurface", "colorOnSurface", "colorOnSurfaceVariant")
+        "steps" -> Spec("colorSurfaceContainer", "colorOnSurface", "colorPrimary", "colorOnSurfaceVariant")
+        "heart_rate" -> Spec("colorSurfaceContainer", "colorOnSurface", "colorPrimary", "colorOnSurfaceVariant")
+        "spo2" -> Spec("colorSurfaceContainer", "colorOnSurface", "colorSecondary", "colorOnSurfaceVariant")
+        "sleep" -> Spec("colorSurfaceContainer", "colorOnSurface", "colorTertiary", "colorOnSurfaceVariant")
+        "body" -> Spec("colorSurfaceContainer", "colorOnSurface", "colorOnSurface", "colorOnSurfaceVariant")
         else -> Spec("colorSurfaceContainer", "colorOnSurface", "colorPrimary", "colorOnSurfaceVariant")
     }
 
@@ -32,15 +35,19 @@ object MetricStyle {
     /** 容器上的文字色 */
     fun onContainer(v: View, metric: String): Int = v.m3(of(metric).onContainer)
 
-    /** 图上 accent：优先用 on-container；对比不足 3:1 时按底色亮度取可读色。 */
+    /** 图上 accent：取该指标的 accent 角色；对比不足 3:1 时按底色亮度取可读色。 */
     fun accent(v: View, metric: String): Int {
         val bg = container(v, metric)
-        val candidate = onContainer(v, metric)
+        val candidate = v.m3(of(metric).accent)
         return if (contrast(candidate, bg) >= 3.0) candidate else readableOn(bg)
     }
 
-    /** 刻度色 */
-    fun label(v: View, metric: String): Int = accent(v, metric)
+    /** 刻度色：onSurfaceVariant（不与数据同色）。 */
+    fun label(v: View, metric: String): Int {
+        val bg = container(v, metric)
+        val candidate = v.m3(of(metric).label)
+        return if (contrast(candidate, bg) >= 3.0) candidate else readableOn(bg)
+    }
 
     private fun contrast(a: Int, b: Int): Double {
         fun lum(c: Int): Double {

@@ -33,11 +33,11 @@ class LoginActivity : Activity() {
         }
         status = TextView(this).apply {
             textSize = 15f
-            text = "正在获取二维码…"
+            text = getString(R.string.screen_login_qr_loading)
         }
         qrView = ImageView(this)
         val webLogin = Button(this).apply {
-            text = "账号密码登录（网页）"
+            text = getString(R.string.screen_login_web_button)
             setOnClickListener {
                 awaitingWebLogin = true
                 startActivity(Intent(this@LoginActivity, WebLoginActivity::class.java))
@@ -55,7 +55,7 @@ class LoginActivity : Activity() {
         if (awaitingWebLogin) {
             awaitingWebLogin = false
             if (Prefs.hasCreds(this)) {
-                status.text = "登录成功，已恢复同步。"
+                status.text = getString(R.string.screen_login_success_web)
                 qrView.postDelayed({ finish() }, 800)
             }
         }
@@ -68,22 +68,22 @@ class LoginActivity : Activity() {
                 val bytes = withContext(Dispatchers.IO) { CloudApi.downloadQrImage(qr.qrUrl) }
                 val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                 qrView.setImageBitmap(bmp)
-                status.text = "用「小米运动健康」或「小米账号」App 扫上面的二维码（${qr.timeoutSec} 秒内）"
+                status.text = getString(R.string.screen_login_qr_hint, qr.timeoutSec)
                 val creds = withContext(Dispatchers.IO) { CloudApi.pollQr(qr.lpUrl, qr.timeoutSec) }
                 if (creds == null) {
-                    status.text = "扫码超时。点开这个页面重试即可。"
+                    status.text = getString(R.string.screen_login_qr_timeout)
                 } else {
                     Prefs.saveCreds(this@LoginActivity, creds.first, creds.second)
                     Prefs.setFails(this@LoginActivity, 0)
                     SyncWorker.schedule(this@LoginActivity)
                     SyncWorker.runNow(this@LoginActivity)
                     AppLog.log(this@LoginActivity, "login", "登录成功 userId=${creds.first}")
-                    status.text = "登录成功（userId=${creds.first}），已恢复同步。"
+                    status.text = getString(R.string.screen_login_success_user, creds.first)
                     qrView.postDelayed({ finish() }, 2000)
                 }
             } catch (t: Throwable) {
                 AppLog.log(this@LoginActivity, "login", "失败：$t")
-                status.text = "失败：$t"
+                status.text = getString(R.string.screen_login_failed, t.toString())
             }
         }
     }

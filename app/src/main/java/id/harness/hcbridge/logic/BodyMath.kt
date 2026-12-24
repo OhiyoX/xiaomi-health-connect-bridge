@@ -75,10 +75,10 @@ object BodyMath {
     }
 
     /** 卡片副文：BMI 20.7 · 体脂 14.3% · 09-06，缺项自动省略。 */
-    fun summaryLine(p: Point, withDate: Boolean = true): String {
+    fun summaryLine(p: Point, withDate: Boolean = true, fatLabel: String = "体脂"): String {
         val parts = ArrayList<String>(3)
         p.bmi?.let { parts.add(String.format("BMI %.1f", it)) }
-        p.fatPct?.let { parts.add(String.format("体脂 %.1f%%", it)) }
+        p.fatPct?.let { parts.add(String.format("$fatLabel %.1f%%", it)) }
         if (withDate) parts.add(p.day.substring(5))
         return if (parts.isEmpty()) "—" else parts.joinToString(" · ")
     }

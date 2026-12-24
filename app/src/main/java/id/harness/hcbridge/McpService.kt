@@ -146,12 +146,13 @@ class McpService : Service() {
             )
         }
         val issuer = if (::store.isInitialized) router.endpoints().issuer else "http://127.0.0.1:$PORT"
-        val auth = if (::config.isInitialized && !config.requireAuth) "免鉴权" else "要求 Bearer"
-        val fallback = if (::store.isInitialized && router.endpointsFallback()) " · 公网地址无效，已退回本机" else ""
+        val auth = if (::config.isInitialized && !config.requireAuth) getString(R.string.mcp_service_auth_free)
+            else getString(R.string.mcp_service_auth_bearer)
+        val fallback = if (::store.isInitialized && router.endpointsFallback()) getString(R.string.mcp_service_fallback) else ""
         return android.app.Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("HC Bridge MCP 运行中")
-            .setContentText("$issuer/mcp · $auth$fallback")
+            .setContentTitle(getString(R.string.mcp_service_title))
+            .setContentText(getString(R.string.mcp_service_text, issuer, auth, fallback))
             .setOngoing(true)
             .build()
     }

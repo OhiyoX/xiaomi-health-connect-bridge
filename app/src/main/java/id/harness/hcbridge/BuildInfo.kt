@@ -29,13 +29,16 @@ object BuildInfo {
     fun buildTime(): String = AboutInfo.formatLocal(BuildConfig.BUILD_EPOCH_MS)
 
     /** 设置页「关于」：多行文本，当地时间显示。 */
-    fun aboutText(ctx: Context): String = AboutInfo.aboutText(
-        versionName = versionName(ctx),
-        packageName = ctx.packageName,
-        buildTime = buildTime(),
-        firstInstallMs = firstInstallMs(ctx),
-        lastUpdateMs = lastUpdateMs(ctx),
-    )
+    fun aboutText(ctx: Context): String {
+        val first = AboutInfo.formatLocal(firstInstallMs(ctx))
+        val updated = AboutInfo.formatLocal(lastUpdateMs(ctx))
+        val installLine = if (first == updated) ctx.getString(R.string.about_installed, updated)
+        else ctx.getString(R.string.about_installed_range, first, updated)
+        return ctx.getString(
+            R.string.about_text,
+            versionName(ctx), ctx.packageName, buildTime(), AboutInfo.zoneLabel(), installLine,
+        )
+    }
 
     fun statusJson(ctx: Context): JSONObject = JSONObject()
         .put("version", versionName(ctx))

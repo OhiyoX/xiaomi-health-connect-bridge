@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notify_action_wake">Wake up</string>
+    <string name="notify_backfill_progress">backfilling %1$d samples / %2$d records (window %3$dd)</string>
+    <string name="notify_channel_sync">HC sync</string>
+    <string name="notify_dump_hc_unavailable">dump: Health Connect unavailable (%1$d)</string>
+    <string name="notify_dump_ok">ok (%1$d bytes)</string>
+    <string name="notify_dump_write_failed">write failed</string>
+    <string name="notify_fail_title">HC heart rate sync failed %1$d times in a row</string>
+    <string name="notify_kick_no_record">no record</string>
+    <string name="notify_list_sep">", "</string>
+    <string name="notify_no_account_body">Run hc-bridge-bootstrap in Termux first to import the Xiaomi account credentials</string>
+    <string name="notify_no_account_title">HC Bridge: account not configured</string>
+    <string name="notify_note_hr_count">heart rate %1$d/%2$d</string>
+    <string name="notify_note_hr_failed">heart rate failed: %1$s</string>
+    <string name="notify_note_no_data">no new data</string>
+    <string name="notify_note_sep">", "</string>
+    <string name="notify_note_sleep_count">sleep +%1$d/-%2$d</string>
+    <string name="notify_note_sleep_existing">(%1$d already present)</string>
+    <string name="notify_note_sleep_failed">sleep failed: %1$s</string>
+    <string name="notify_note_spo2_count">SpO2 %1$d</string>
+    <string name="notify_note_spo2_failed">SpO2 failed: %1$s</string>
+    <string name="notify_note_steps_count">steps %1$d</string>
+    <string name="notify_note_steps_existing">steps already present (%1$d)</string>
+    <string name="notify_note_steps_failed">steps failed: %1$s</string>
+    <string name="notify_perm_body">%1$s. Tap here to restore (one grant, then sync resumes automatically)</string>
+    <string name="notify_perm_missing_body">%1$s. These data types cannot be written (sleep/steps/SpO2 and more). Tap here for one grant, then they are backfilled automatically</string>
+    <string name="notify_perm_missing_title">HC is missing %1$d permissions</string>
+    <string name="notify_perm_restore_body">%1$s. Tap here to restore</string>
+    <string name="notify_perm_title">HC permissions need restoring</string>
+    <string name="notify_relogin_body">Session expired: %1$s. Tap here to show the QR code and recover by scanning (no terminal needed)</string>
+    <string name="notify_relogin_title">Xiaomi account needs a new sign-in</string>
+    <string name="notify_secondary_failed_title">HC Bridge secondary sync failed</string>
+    <string name="notify_secondary_hc_unavailable">Health Connect unavailable</string>
+    <string name="notify_sleep_perm_title">HC sleep permissions need restoring</string>
+    <string name="notify_stale_cloud_empty">the whole cloud range has no data</string>
+    <string name="notify_stale_hr">heart rate stuck %1$s ago</string>
+    <string name="notify_stale_sleep">sleep was not stored</string>
+    <string name="notify_stale_spo2">SpO2 stuck %1$s ago</string>
+    <string name="notify_stale_steps">steps stuck %1$s ago</string>
+    <string name="notify_status_activity_cleanup">activity-cleanup: deleted %1$d step entries / %2$d kcal entries (duplicate days %3$d)</string>
+    <string name="notify_status_backfill_done">ok-backfill: %1$d samples / %2$d records</string>
+    <string name="notify_status_hc_unavailable">Health Connect unavailable (%1$d)</string>
+    <string name="notify_status_hr_perm_revoked">HC heart rate read/write permission was revoked (granted=%1$d/%2$d)</string>
+    <string name="notify_status_no_new">ok: no new samples (fetched %1$d in window)</string>
+    <string name="notify_status_perm_missing">missing %1$d permissions: %2$s (these types will not be written to HC)</string>
+    <string name="notify_status_sleep_cleanup_done">sleep-cleanup: deleted %1$d duplicate sleep records (window %2$dd)</string>
+    <string name="notify_status_sleep_cleanup_perm">sleep dedupe needs HC sleep read/write permissions (granted=%1$d/2)</string>
+    <string name="notify_status_sleep_extras">sleep-extras: cloud %1$d nights → respiratory rate %2$d / HRV %3$d (window %4$dd)</string>
+    <string name="notify_status_weight_import">weight-import: cloud %1$d entries → weight %2$d / body fat %3$d / body composition %4$s (window %5$dd)</string>
+    <string name="notify_status_written">ok: wrote %1$d samples / %2$d records (new %3$d)</string>
+    <string name="notify_upstream_body">The bridge already nudged Mi Fitness (%1$s), but still: %2$s.\nTap here to open Mi Fitness (or tap \"Wake up\" to nudge again).</string>
+    <string name="notify_upstream_title">Mi Fitness is not syncing (%1$s)</string>
+    <string name="notify_secondary_missing_content">response has no result.content[0].text</string>
+</resources>

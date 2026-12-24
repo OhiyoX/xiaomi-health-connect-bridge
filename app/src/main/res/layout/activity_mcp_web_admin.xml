@@ -62,7 +62,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:text="正在加载管理页…"
+                android:text="@string/web_admin_loading"
                 android:textAppearance="?attr/textAppearanceBodySmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
@@ -83,7 +83,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center"
-                android:text="管理页加载失败"
+                android:text="@string/web_admin_load_failed"
                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
             <com.google.android.material.button.MaterialButton
@@ -92,7 +92,7 @@
                 android:layout_height="wrap_content"
                 android:minHeight="40dp"
                 android:layout_marginTop="12dp"
-                android:text="重试" />
+                android:text="@string/action_retry" />
         </LinearLayout>
     </FrameLayout>
 </LinearLayout>

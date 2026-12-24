@@ -1,88 +1,142 @@
 package id.harness.hcbridge
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RectF
+import android.graphics.Shader
 import android.util.AttributeSet
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 /**
- * 24h 心率折线（克制版）：
- * - 不画坐标轴/网格，只有折线 + 面积；
- * - 触摸时出现竖向虚线 + 吸附圆环 + 上方浮层（inverseSurface 底、按亮度自动取前景），松手淡出；
- * - 拖动连续跟手（禁父级拦截），吸附变化给一次轻触感。
+ * 24h 心率折线：
+ * - 卡片/概览是 sparkline：无轴无网格，2dp 折线 + 渐变面积 + 末端圆点；
+ * - 详情（高 ≥110dp）补 3 条 1dp 实线网格与 min/mid/max 刻度、首尾时间；
+ * - 触摸：竖向 1dp 引导线 + 吸附圆点，松手 140ms 淡出；拖动连续跟手（不抢 ACTION_DOWN）。
  */
 class HrSparkView @JvmOverloads constructor(
     ctx: Context, attrs: AttributeSet? = null, defStyle: Int = 0
 ) : View(ctx, attrs, defStyle) {
 
-    private val sp = resources.displayMetrics.scaledDensity
+    private val kit = ChartKit(ctx)
+    private var raw: List<Pair<Long, Long>> = emptyList()
     private var pts: List<Pair<Long, Long>> = emptyList()
-    private var accent = Color.parseColor("#4FD1A5")
-    private var tooltipBg = Color.parseColor("#E6E9EC")
-    private var tooltipFg = Color.parseColor("#1B1F22")
-
-    private val line = Paint().apply { strokeWidth = 3f; isAntiAlias = true; style = Paint.Style.STROKE }
-    private val fill = Paint().apply { style = Paint.Style.FILL }
-    private val cross = Paint().apply {
-        strokeWidth = 2f; isAntiAlias = true
-        pathEffect = android.graphics.DashPathEffect(floatArrayOf(10f, 8f), 0f)
-    }
-    private val dot = Paint().apply { isAntiAlias = true }
-    private val ring = Paint().apply { isAntiAlias = true; style = Paint.Style.STROKE; strokeWidth = 3f }
-    private val bubble = Paint().apply { isAntiAlias = true }
-    private val tip = Paint().apply { isAntiAlias = true; textSize = 14f * sp; letterSpacing = 0.01f }
-    private val box = RectF()
+    private var accent = Color.parseColor("#8FB3FF")
+    private var labelColor = Color.parseColor("#9AA4AB")
+    private var lo = 40f
+    private var hi = 160f
     private var sel = -1
+    private var fade = 1f
+    private var fadeAnim: ValueAnimator? = null
     private val longPressRunnable = Runnable { performLongClick() }
     private var downX = 0f
     private var downT = 0L
-    private var fade = 1f
 
-    /** 选中值变化回调：由卡片把文字放到副标题（比压在图上更"高"、也不挡曲线）。 */
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = kit.dp(2f)
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = kit.dp(1.6f)
+    }
+    private val guide = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = kit.dp(1f)
+    }
+    private val grid = kit.grid(labelColor, 32)
+    private val label = kit.text(labelColor, 11f)
+    private val path = Path()
+    private val areaPath = Path()
+
+    /** 选中值变化回调：由卡片把文字放到标题行，不压在曲线上。 */
     var onSelect: ((String?) -> Unit)? = null
-
-    /** 顶部预留的 tooltip 带高度（气泡固定在这里，不压曲线）。 */
-    private val lane: Float get() = 0f
-    private fun plotTop() = lane
 
     init {
         isClickable = true
         isFocusable = true
     }
 
-    fun setData(raw: List<Pair<Long, Long>>, accentColor: Int) {
-        pts = downsample(raw)
+    fun setData(rawData: List<Pair<Long, Long>>, accentColor: Int) {
+        raw = rawData
         accent = accentColor
         line.color = accent
-        fill.color = Color.argb(38, Color.red(accent), Color.green(accent), Color.blue(accent))
-        cross.color = Color.argb(150, Color.red(accent), Color.green(accent), Color.blue(accent))
         dot.color = accent
         ring.color = accent
+        bounds()
+        rebuild()
+        fadeAnim?.cancel()
+        fadeAnim = null
+        fade = 1f
         sel = -1
+        contentDescription = if (rawData.isEmpty()) context.getString(R.string.cd_hr_empty)
+        else context.getString(R.string.cd_hr, rawData.last().second.toInt(), rawData.size)
         invalidate()
     }
 
-    /** 只给底色，前景按亮度自动取（保证对比度）。 */
-    fun setTooltipColors(bg: Int) {
-        tooltipBg = bg
-        tooltipFg = readableOn(bg)
-        bubble.color = bg
-        tip.color = tooltipFg
+    fun setLabelColor(c: Int) {
+        labelColor = c
+        grid.color = ChartKit.tint(c, 32)
+        label.color = c
+        guide.color = c
         invalidate()
     }
 
-    /** 兼容旧调用（干净版不再有轴）。 */
-    fun setAxisColor(@Suppress("UNUSED_PARAMETER") c: Int) = Unit
+    private val compact: Boolean get() = height < kit.dp(110f)
+    // 刻度宽于固定 30dp 时（大字体）按实际文字宽度留白，避免左侧刻度被裁
+    private fun plotLeft(): Float =
+        if (compact) kit.dp(4f) else maxOf(kit.dp(30f), label.measureText("000") + kit.dp(10f))
+    // 右侧留 4dp：末端圆点半径 2.6dp 不被视图边界裁掉
+    private fun plotRight(): Float = width - kit.dp(4f)
+    private fun plotTop(): Float = if (compact) kit.dp(4f) else kit.dp(8f)
+    private fun plotBottom(): Float = height - if (compact) kit.dp(4f) else kit.dp(16f)
 
-    private fun downsample(src: List<Pair<Long, Long>>, target: Int = 96): List<Pair<Long, Long>> {
+    private fun bounds() {
+        if (raw.isEmpty()) return
+        lo = (raw.minOf { it.second } - 5).coerceAtLeast(30).toFloat()
+        hi = (raw.maxOf { it.second } + 5).coerceAtMost(210).toFloat()
+        if (hi - lo < 10f) hi = lo + 10f
+    }
+
+    private fun rebuild() {
+        val target = ((width - kit.dp(30f)) / kit.dp(5f)).toInt().coerceIn(24, 96)
+        pts = if (raw.isEmpty()) emptyList() else downsample(raw, target)
+        gradient()
+    }
+
+    private fun gradient() {
+        val top = plotTop()
+        val bottom = plotBottom()
+        if (bottom <= top) return
+        fill.color = accent
+        fill.shader = LinearGradient(
+            0f, top, 0f, bottom,
+            ChartKit.tint(accent, 44), ChartKit.tint(accent, 0), Shader.TileMode.CLAMP
+        )
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        rebuild()
+    }
+
+    private fun downsample(src: List<Pair<Long, Long>>, target: Int): List<Pair<Long, Long>> {
         if (src.size <= target) return src
         val t0 = src.first().first
         val t1 = src.last().first.coerceAtLeast(t0 + 1)
@@ -102,15 +156,14 @@ class HrSparkView @JvmOverloads constructor(
     private fun xOf(i: Int): Float {
         val t0 = pts.first().first.toFloat()
         val t1 = pts.last().first.toFloat().coerceAtLeast(t0 + 1f)
-        return (pts[i].first - t0) / (t1 - t0) * width
+        return plotLeft() + (pts[i].first - t0) / (t1 - t0) * (plotRight() - plotLeft())
     }
 
     private fun yOf(bpm: Long): Float {
-        val lo = (pts.minOf { it.second } - 5).coerceAtLeast(30).toFloat()
-        val hi = (pts.maxOf { it.second } + 5).coerceAtMost(210).toFloat()
-        val span = (hi - lo).coerceAtLeast(1f)
-        val usable = height - plotTop()
-        return height - ((bpm - lo) / span) * (usable * 0.86f) - usable * 0.07f
+        val top = plotTop()
+        val bottom = plotBottom()
+        val f = ((bpm - lo) / (hi - lo)).coerceIn(0f, 1f)
+        return bottom - f * (bottom - top)
     }
 
     private fun pickAt(x: Float) {
@@ -118,12 +171,15 @@ class HrSparkView @JvmOverloads constructor(
         var best = 0
         var bestD = Float.MAX_VALUE
         for (i in pts.indices) {
-            val d = kotlin.math.abs(xOf(i) - x)
+            val d = abs(xOf(i) - x)
             if (d < bestD) { bestD = d; best = i }
         }
         if (best != sel) {
             sel = best
-            performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            fadeAnim?.cancel()
+            fadeAnim = null
+            fade = 1f
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             onSelect?.invoke(
                 "%s · %d bpm".format(
                     SimpleDateFormat("HH:mm", Locale.CHINA).format(Date(pts[best].first * 1000)),
@@ -135,15 +191,22 @@ class HrSparkView @JvmOverloads constructor(
     }
 
     private fun fadeOut() {
-        val a = android.animation.ValueAnimator.ofFloat(1f, 0f).setDuration(140)
+        fadeAnim?.cancel()
+        var cancelled = false
+        val a = ValueAnimator.ofFloat(fade, 0f).setDuration(140)
         a.addUpdateListener { fade = it.animatedValue as Float; invalidate() }
-        a.addListener(object : android.animation.AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: android.animation.Animator) {
-                sel = -1; fade = 1f
+        a.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationCancel(animation: Animator) { cancelled = true }
+            override fun onAnimationEnd(animation: Animator) {
+                if (cancelled) return
+                fadeAnim = null
+                sel = -1
+                fade = 1f
                 onSelect?.invoke(null)
                 invalidate()
             }
         })
+        fadeAnim = a
         a.start()
     }
 
@@ -151,8 +214,12 @@ class HrSparkView @JvmOverloads constructor(
         if (pts.isEmpty()) return false
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downX = e.x; downT = System.currentTimeMillis()
-                postDelayed(longPressRunnable, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+                downX = e.x
+                downT = System.currentTimeMillis()
+                fadeAnim?.cancel()
+                fadeAnim = null
+                fade = 1f
+                postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout().toLong())
                 // 注意：不要在这里 requestDisallowInterceptTouchEvent —— 会让父容器无法识别长按拖动
                 pickAt(e.x)
                 return true
@@ -161,7 +228,7 @@ class HrSparkView @JvmOverloads constructor(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 parent?.requestDisallowInterceptTouchEvent(false)
                 removeCallbacks(longPressRunnable)
-                val quick = System.currentTimeMillis() - downT < 260 && kotlin.math.abs(e.x - downX) < 18f
+                val quick = System.currentTimeMillis() - downT < 260 && abs(e.x - downX) < 18f
                 if (quick) performClick()
                 fadeOut()
                 return true
@@ -172,35 +239,61 @@ class HrSparkView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val h = height.toFloat()
         if (pts.size < 2) return
-
+        val left = plotLeft()
+        val right = plotRight()
         val top = plotTop()
-        val path = Path()
-        val area = Path()
-        var areaTopY = h
+        val bottom = plotBottom()
+
+        if (!compact) {
+            val mid = (lo + hi) / 2f
+            label.textAlign = Paint.Align.RIGHT
+            for (v in listOf(hi, mid, lo)) {
+                val y = yOf(v.toLong())
+                canvas.drawLine(left, y, right, y, grid)
+                canvas.drawText("%.0f".format(v), left - kit.dp(6f), y + label.textSize * 0.36f, label)
+            }
+        }
+
+        path.reset()
+        areaPath.reset()
+        areaPath.moveTo(xOf(0), bottom)
         pts.forEachIndexed { i, p ->
             val x = xOf(i)
             val y = yOf(p.second)
-            if (i == 0) { path.moveTo(x, y); area.moveTo(x, h); area.lineTo(x, y) }
-            else { path.lineTo(x, y); area.lineTo(x, y) }
-            if (i == pts.lastIndex) areaTopY = y
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            areaPath.lineTo(x, y)
         }
-        area.lineTo(width.toFloat(), areaTopY)
-        area.lineTo(width.toFloat(), h)
-        area.close()
-        canvas.drawPath(area, fill)
+        val lastX = xOf(pts.lastIndex)
+        areaPath.lineTo(lastX, bottom)
+        areaPath.close()
+        canvas.drawPath(areaPath, fill)
         canvas.drawPath(path, line)
+
+        // 末端标记：只有一个点，避免"线断了"的观感
+        dot.alpha = 255
+        canvas.drawCircle(lastX, yOf(pts.last().second), kit.dp(2.6f), dot)
+
+        if (!compact) {
+            val fmt = SimpleDateFormat("HH:mm", Locale.CHINA)
+            label.textAlign = Paint.Align.LEFT
+            canvas.drawText(fmt.format(Date(pts.first().first * 1000)), left, height - kit.dp(3f), label)
+            label.textAlign = Paint.Align.RIGHT
+            canvas.drawText(fmt.format(Date(pts.last().first * 1000)), right, height - kit.dp(3f), label)
+        }
 
         if (sel in pts.indices && fade > 0.02f) {
             val x = xOf(sel)
             val y = yOf(pts[sel].second)
-            cross.alpha = (255 * fade).toInt()
-            canvas.drawLine(x, top, x, h, cross)
-            canvas.drawCircle(x, y, 9f, ring)
-            canvas.drawCircle(x, y, 5f, dot)
-
-            cross.alpha = 255
+            guide.alpha = (110 * fade).toInt()
+            canvas.drawLine(x, top, x, bottom, guide)
+            ring.alpha = (255 * fade).toInt()
+            canvas.drawCircle(x, y, kit.dp(7.5f), ring)
+            dot.alpha = (255 * fade).toInt()
+            canvas.drawCircle(x, y, kit.dp(4f), dot)
+            guide.alpha = 110
+            ring.alpha = 255
+            dot.alpha = 255
         }
     }
 }

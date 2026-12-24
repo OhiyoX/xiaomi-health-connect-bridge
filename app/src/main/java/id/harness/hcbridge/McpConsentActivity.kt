@@ -61,7 +61,7 @@ class McpConsentActivity : AppCompatActivity() {
             openContent()
         } else {
             auditFailure("device_credential")
-            gateError("屏幕锁未通过")
+            gateError(getString(R.string.screen_consent_device_failed))
         }
     }
 
@@ -128,13 +128,12 @@ class McpConsentActivity : AppCompatActivity() {
         findViewById<View>(R.id.consentBox).visibility = View.GONE
         findViewById<View>(R.id.consentGateBox).visibility = View.VISIBLE
         val setupNeeded = AdminGate.needsSetup(config)
-        findViewById<TextView>(R.id.consentGateTitle).text =
-            if (setupNeeded) "先在 MCP 管理里设置管理员密码" else "先验证管理员身份"
-        findViewById<TextView>(R.id.consentGateHint).text = if (setupNeeded) {
-            "同意页会发放令牌，必须有管理员密码。打开 MCP 管理设置密码后，请在管理页的「待确认请求」里允许或拒绝。"
-        } else {
-            "允许/拒绝授权会发放令牌，只有管理员能点。"
-        }
+        findViewById<TextView>(R.id.consentGateTitle).text = getString(
+            if (setupNeeded) R.string.screen_consent_gate_setup_title else R.string.screen_consent_gate_verify_title,
+        )
+        findViewById<TextView>(R.id.consentGateHint).text = getString(
+            if (setupNeeded) R.string.screen_consent_gate_setup_hint else R.string.screen_consent_gate_hint,
+        )
         findViewById<View>(R.id.consentPasswordWrap).visibility = if (setupNeeded) View.GONE else View.VISIBLE
         val totpOn = !setupNeeded && TotpSecret.enabled(this)
         findViewById<View>(R.id.consentTotpWrap).visibility = if (totpOn) View.VISIBLE else View.GONE
@@ -150,9 +149,9 @@ class McpConsentActivity : AppCompatActivity() {
     private fun doUnlock() {
         val at = now()
         val wait = AdminThrottle.lockedFor(at)
-        if (wait > 0) return gateError("尝试过多，请 ${(wait + 999) / 1000} 秒后再试")
+        if (wait > 0) return gateError(getString(R.string.screen_gate_too_many_try_again, ((wait + 999) / 1000).toInt()))
         val pw = findViewById<TextInputEditText>(R.id.consentPassword).text?.toString().orEmpty()
-        if (pw.isEmpty()) return gateError("请输入管理员密码")
+        if (pw.isEmpty()) return gateError(getString(R.string.screen_gate_enter_password))
         gateError(null)
         val stored = config.adminPasswordHash
         scope.launch {
@@ -161,7 +160,8 @@ class McpConsentActivity : AppCompatActivity() {
                 val locked = AdminThrottle.failure(at)
                 auditFailure(if (locked) "locked" else "password")
                 return@launch gateError(
-                    if (locked) "尝试过多，已锁定 ${AdminGate.LOCK_SECONDS} 秒" else "密码不正确",
+                    if (locked) getString(R.string.screen_gate_locked_seconds, AdminGate.LOCK_SECONDS)
+                    else getString(R.string.screen_gate_wrong_password),
                 )
             }
             if (TotpSecret.enabled(this@McpConsentActivity)) {
@@ -171,8 +171,8 @@ class McpConsentActivity : AppCompatActivity() {
                     val locked = AdminThrottle.failure(now())
                     auditFailure(if (locked) "locked" else "totp")
                     return@launch gateError(
-                        if (locked) "动态码连续不正确，已锁定 ${AdminGate.LOCK_SECONDS} 秒"
-                        else "动态码不正确或已用过，请等下一个 30 秒",
+                        if (locked) getString(R.string.screen_gate_totp_locked_seconds, AdminGate.LOCK_SECONDS)
+                        else getString(R.string.screen_gate_totp_invalid),
                     )
                 }
             }
@@ -187,11 +187,14 @@ class McpConsentActivity : AppCompatActivity() {
 
     private fun requestDeviceCredential() {
         val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-        val intent = km.createConfirmDeviceCredentialIntent("授权 MCP 客户端", "验证身份后才能允许或拒绝") ?: run {
-            gateError("这台设备没有锁屏")
+        val intent = km.createConfirmDeviceCredentialIntent(
+            getString(R.string.screen_consent_device_title),
+            getString(R.string.screen_consent_device_desc),
+        ) ?: run {
+            gateError(getString(R.string.screen_gate_no_screen_lock))
             return
         }
-        runCatching { deviceUnlock.launch(intent) }.onFailure { gateError("无法打开屏幕锁") }
+        runCatching { deviceUnlock.launch(intent) }.onFailure { gateError(getString(R.string.screen_gate_cannot_open_lock)) }
     }
 
     private fun hasDeviceCredential(): Boolean =
@@ -222,28 +225,30 @@ class McpConsentActivity : AppCompatActivity() {
         val row = pending(at)
         val allow = findViewById<MaterialButton>(R.id.btnConsentAllow)
         val deny = findViewById<MaterialButton>(R.id.btnConsentDeny)
-        findViewById<TextView>(R.id.consentTitle).text = "授权请求"
+        findViewById<TextView>(R.id.consentTitle).text = getString(R.string.screen_consent_title)
         status(null)
 
         if (row == null) {
-            detail("请求已失效，请回到浏览器重新发起。")
+            detail(getString(R.string.screen_consent_invalid))
             allow.visibility = View.GONE
             deny.visibility = View.GONE
             return
         }
         if (row.expiresAt <= at) {
-            detail("请求已过期，请回到浏览器重新发起。")
+            detail(getString(R.string.screen_consent_expired))
             allow.visibility = View.GONE
             deny.visibility = View.GONE
             return
         }
         if (row.status != McpStatus.PENDING) {
             detail(
-                when (row.status) {
-                    McpStatus.APPROVED -> "这条请求已经允许过，请回到浏览器刷新页面。"
-                    McpStatus.DENIED -> "这条请求已经拒绝过，请回到浏览器刷新页面。"
-                    else -> "这条请求已经处理过，请回到浏览器重新发起。"
-                },
+                getString(
+                    when (row.status) {
+                        McpStatus.APPROVED -> R.string.screen_consent_already_approved
+                        McpStatus.DENIED -> R.string.screen_consent_already_denied
+                        else -> R.string.screen_consent_already_handled
+                    },
+                ),
             )
             allow.visibility = View.GONE
             deny.visibility = View.GONE
@@ -253,24 +258,28 @@ class McpConsentActivity : AppCompatActivity() {
         val client = store.client(row.clientId)
         when {
             client == null || client.revokedAt != null -> {
-                detail("客户端不可用（可能已被吊销），请回到浏览器重新发起。")
+                detail(getString(R.string.screen_consent_client_unavailable))
                 allow.visibility = View.GONE
                 deny.visibility = View.GONE
             }
             client.status == McpStatus.CLIENT_PENDING -> {
-                detail("该客户端待批准，请先在 MCP 管理里批准后再授权。")
+                detail(getString(R.string.screen_consent_client_pending))
                 allow.visibility = View.GONE
                 deny.visibility = View.GONE
             }
             else -> {
-                findViewById<TextView>(R.id.consentTitle).text = "「${client.name.ifBlank { client.clientId }}」请求授权"
+                findViewById<TextView>(R.id.consentTitle).text = getString(
+                    R.string.screen_consent_title_client,
+                    client.name.ifBlank { client.clientId },
+                )
                 detail(
-                    buildString {
-                        append("回调 ").append(hostOf(row.redirectUri))
-                        append("\nscope ").append(row.scopes.joinToString(" "))
-                        append("\n可用工具 ").append(toolCount(client, row.scopes)).append(" 个")
-                        append("\n还剩 ").append((row.expiresAt - at) / 1000).append(" 秒过期")
-                    },
+                    getString(
+                        R.string.screen_consent_detail,
+                        hostOf(row.redirectUri),
+                        row.scopes.joinToString(" "),
+                        toolCount(client, row.scopes),
+                        ((row.expiresAt - at) / 1000).toInt(),
+                    ),
                 )
                 allow.visibility = View.VISIBLE
                 deny.visibility = View.VISIBLE
@@ -307,12 +316,11 @@ class McpConsentActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.btnConsentAllow).visibility = View.GONE
         findViewById<MaterialButton>(R.id.btnConsentDeny).visibility = View.GONE
         if (!ok) {
-            status("请求已失效，请回到浏览器重新发起。")
+            status(getString(R.string.screen_consent_invalid))
             return
         }
         status(
-            if (approve) "已允许。回到浏览器刷新页面即可继续（授权码 5 分钟内有效）。"
-            else "已拒绝。回到浏览器刷新页面即可看到结果。",
+            getString(if (approve) R.string.screen_consent_approved else R.string.screen_consent_denied),
         )
     }
 
@@ -326,7 +334,7 @@ class McpConsentActivity : AppCompatActivity() {
     private fun now(): Long = System.currentTimeMillis()
 
     private fun hostOf(uri: String): String =
-        runCatching { URI(uri).host }.getOrNull() ?: "（无法解析）"
+        runCatching { URI(uri).host }.getOrNull() ?: getString(R.string.screen_consent_host_unparsed)
 
     private fun toolCount(client: ClientRow, scopes: List<String>): Int {
         val granted = scopes.filterTo(LinkedHashSet()) { it in OAuth.ALLOWED_SCOPES }

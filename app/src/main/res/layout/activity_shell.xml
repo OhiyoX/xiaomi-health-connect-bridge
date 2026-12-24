@@ -10,7 +10,7 @@
         android:id="@+id/topBar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        app:title="概览"
+        app:title="@string/nav_overview"
         app:titleTextAppearance="@style/TextAppearance.HCBridge.ToolbarTitle" />
 
     <FrameLayout

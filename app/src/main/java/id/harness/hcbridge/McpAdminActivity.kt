@@ -112,7 +112,7 @@ class McpAdminActivity : AppCompatActivity() {
             openSession()
         } else {
             auditUnlockFailure("device_credential")
-            gateError("屏幕锁未通过")
+            gateError(getString(R.string.admin_err_device_credential))
         }
     }
 
@@ -203,14 +203,15 @@ class McpAdminActivity : AppCompatActivity() {
         findViewById<View>(R.id.adminScroll).visibility = View.GONE
         findViewById<View>(R.id.gateBox).visibility = View.VISIBLE
         val setup = AdminGate.needsSetup(config)
-        findViewById<TextView>(R.id.gateTitle).text = if (setup) "设置管理员密码" else "解锁 MCP 管理"
+        findViewById<TextView>(R.id.gateTitle).text =
+            if (setup) getString(R.string.admin_gate_title_setup) else getString(R.string.gate_title_unlock)
         findViewById<TextView>(R.id.gateHint).text = if (setup) {
-            "第一次进入：先设一个管理员密码（至少 $MIN_PASSWORD 位）。它保护静态 key、客户端批准、工具策略与审计。"
+            getString(R.string.admin_gate_hint_setup, MIN_PASSWORD)
         } else {
-            "管理页可以发放静态 key、批准客户端、改策略与查看审计。先验证身份。"
+            getString(R.string.gate_hint)
         }
         findViewById<TextInputLayout>(R.id.gatePasswordWrap).hint =
-            if (setup) "管理员密码（至少 $MIN_PASSWORD 位）" else "管理员密码"
+            if (setup) getString(R.string.admin_hint_password_min, MIN_PASSWORD) else getString(R.string.hint_admin_password)
         findViewById<View>(R.id.gatePassword2Wrap).visibility = if (setup) View.VISIBLE else View.GONE
         findViewById<MaterialButton>(R.id.btnGateSetup).visibility = if (setup) View.VISIBLE else View.GONE
         findViewById<MaterialButton>(R.id.btnGateUnlock).visibility = if (setup) View.GONE else View.VISIBLE
@@ -226,8 +227,8 @@ class McpAdminActivity : AppCompatActivity() {
         val pw = text(R.id.gatePassword)
         val pw2 = text(R.id.gatePassword2)
         gateError(null)
-        if (pw.length < MIN_PASSWORD) return gateError("密码至少 $MIN_PASSWORD 位")
-        if (pw != pw2) return gateError("两次输入不一致")
+        if (pw.length < MIN_PASSWORD) return gateError(getString(R.string.admin_err_password_short, MIN_PASSWORD))
+        if (pw != pw2) return gateError(getString(R.string.admin_err_password_mismatch))
         setGateBusy(true)
         scope.launch {
             val hash = withContext(Dispatchers.Default) { AdminGate.hash(pw) }
@@ -235,17 +236,17 @@ class McpAdminActivity : AppCompatActivity() {
             audit("admin_password_set", "ok", "setup")
             setGateBusy(false)
             openSession()
-            toast("管理员密码已设置")
+            toast(getString(R.string.admin_toast_password_set))
         }
     }
 
     private fun doUnlock() {
         val at = now()
         val wait = AdminThrottle.lockedFor(at)
-        if (wait > 0) return gateError("尝试过多，请 ${(wait + 999) / 1000} 秒后再试")
+        if (wait > 0) return gateError(getString(R.string.admin_err_too_many_retries_wait, (wait + 999) / 1000))
         val pw = text(R.id.gatePassword)
         gateError(null)
-        if (pw.isEmpty()) return gateError("请输入管理员密码")
+        if (pw.isEmpty()) return gateError(getString(R.string.admin_err_password_empty))
         setGateBusy(true)
         val stored = config.adminPasswordHash
         scope.launch {
@@ -255,7 +256,8 @@ class McpAdminActivity : AppCompatActivity() {
                 val locked = AdminThrottle.failure(at)
                 auditUnlockFailure(if (locked) "locked" else "password")
                 return@launch gateError(
-                    if (locked) "尝试过多，已锁定 ${AdminGate.LOCK_SECONDS} 秒" else "密码不正确",
+                    if (locked) getString(R.string.admin_err_locked, AdminGate.LOCK_SECONDS)
+                    else getString(R.string.admin_err_password_wrong),
                 )
             }
             if (TotpSecret.enabled(this@McpAdminActivity)) {
@@ -267,8 +269,8 @@ class McpAdminActivity : AppCompatActivity() {
                     val locked = AdminThrottle.failure(now())
                     auditUnlockFailure(if (locked) "locked" else "totp")
                     return@launch gateError(
-                        if (locked) "动态码连续不正确，已锁定 ${AdminGate.LOCK_SECONDS} 秒"
-                        else "动态码不正确或已用过，请等下一个 30 秒",
+                        if (locked) getString(R.string.admin_err_totp_locked, AdminGate.LOCK_SECONDS)
+                        else getString(R.string.admin_err_totp_wrong),
                     )
                 }
             }
@@ -297,11 +299,14 @@ class McpAdminActivity : AppCompatActivity() {
 
     private fun requestDeviceCredential() {
         val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-        val intent = km.createConfirmDeviceCredentialIntent("解锁 MCP 管理", "验证身份后才能管理 MCP") ?: run {
-            gateError("这台设备没有锁屏")
+        val intent = km.createConfirmDeviceCredentialIntent(
+            getString(R.string.gate_title_unlock),
+            getString(R.string.admin_device_credential_desc),
+        ) ?: run {
+            gateError(getString(R.string.admin_err_no_lock_screen))
             return
         }
-        runCatching { deviceUnlock.launch(intent) }.onFailure { gateError("无法打开屏幕锁") }
+        runCatching { deviceUnlock.launch(intent) }.onFailure { gateError(getString(R.string.admin_err_cannot_open_lock)) }
     }
 
     private fun hasDeviceCredential(): Boolean =
@@ -356,26 +361,26 @@ class McpAdminActivity : AppCompatActivity() {
             if (config.confirmNewClients == on) return@setOnCheckedChangeListener
             config.confirmNewClients = on
             audit("confirm_new_clients", "ok", if (on) "1" else "0")
-            toast(if (on) "新客户端要管理员批准后才生效" else "新客户端注册后直接生效（不推荐）")
+            toast(if (on) getString(R.string.admin_toast_confirm_clients_on) else getString(R.string.admin_toast_confirm_clients_off))
         }
         findViewById<MaterialSwitch>(R.id.switchRequireAuth).setOnCheckedChangeListener { _, on ->
             if (config.requireAuth == on) return@setOnCheckedChangeListener
             // 公网/tunnel 开着时不许关鉴权：先把公网关掉（决定 8，只往上拧）
             if (!on && Tunnel.publicEnabled(config)) {
                 findViewById<MaterialSwitch>(R.id.switchRequireAuth).isChecked = true
-                return@setOnCheckedChangeListener toast("公网/隧道开着：鉴权不能关（先关公网并保存）")
+                return@setOnCheckedChangeListener toast(getString(R.string.admin_toast_auth_locked))
             }
             config.requireAuth = on
             audit("require_auth", "ok", if (on) "1" else "0")
             renderSecurity()
-            toast(if (on) "已要求 Bearer 令牌" else "已关闭 Bearer 要求（见回环说明）")
+            toast(if (on) getString(R.string.admin_toast_require_auth_on) else getString(R.string.admin_toast_require_auth_off))
         }
         findViewById<MaterialSwitch>(R.id.switchAllowLoopbackNoAuth).setOnCheckedChangeListener { _, on ->
             if (config.allowLoopbackNoAuth == on) return@setOnCheckedChangeListener
             config.allowLoopbackNoAuth = on
             audit("allow_loopback_no_auth", "ok", if (on) "1" else "0")
             renderSecurity()
-            toast(if (on) "已允许回环免鉴权（还要关掉『要求 Bearer』才生效）" else "回环免鉴权已关闭")
+            toast(if (on) getString(R.string.admin_toast_loopback_on) else getString(R.string.admin_toast_loopback_off))
         }
         for (mode in listOf(McpConfig.TUNNEL_OFF, McpConfig.TUNNEL_NAMED, McpConfig.TUNNEL_QUICK)) {
             findViewById<ChipGroup>(R.id.tunnelGroup).addView(Chip(this).apply {
@@ -412,30 +417,34 @@ class McpAdminActivity : AppCompatActivity() {
         val fallback = runCatching { McpRouter.endpointsFallbackOf(config) }.getOrDefault(false)
         val text = buildString {
             append(
-                if (McpService.RUNNING) "服务：运行中"
-                else "服务：未运行（在设置的「系统与权限」里打开「本机 MCP 服务器」）",
+                if (McpService.RUNNING) getString(R.string.admin_status_service_running)
+                else getString(R.string.admin_status_service_stopped),
             )
-            append("\n绑定 127.0.0.1:${McpService.PORT}（只监听回环）")
-            append("\n鉴权：")
-            append(if (config.requireAuth) "要求 Bearer（缺令牌 401）" else "不要求 Bearer")
-            append(" · 回环免鉴权：").append(if (config.allowLoopbackNoAuth) "开" else "关")
-            append("\nissuer：").append(ep?.issuer ?: "（读取失败）")
-            if (fallback) append("（公网地址无效，已退回本机）")
-            append("\n隧道：").append(Tunnel.modeLabel(config.tunnelMode))
-            append(" · 公网基址：").append(config.publicBase ?: "无")
+            append(getString(R.string.admin_status_bind, McpService.PORT))
+            append(getString(R.string.admin_status_auth))
+            append(
+                if (config.requireAuth) getString(R.string.admin_status_auth_required)
+                else getString(R.string.admin_status_auth_not_required),
+            )
+            append(getString(R.string.admin_status_loopback_sep))
+                .append(if (config.allowLoopbackNoAuth) getString(R.string.admin_on) else getString(R.string.admin_off))
+            append(getString(R.string.admin_status_issuer)).append(ep?.issuer ?: getString(R.string.admin_status_read_failed))
+            if (fallback) append(getString(R.string.admin_status_public_base_invalid))
+            append(getString(R.string.admin_status_tunnel)).append(Tunnel.modeLabel(config.tunnelMode))
+            append(getString(R.string.admin_status_public_base)).append(config.publicBase ?: getString(R.string.admin_none))
             val probe = lastProbe
-            append("\n公网探活：")
+            append(getString(R.string.admin_status_probe))
             append(
                 when {
-                    probe == null -> "未检测（下面「公网」段有「连通检测」）"
-                    probe.reachable -> "可达（${probe.ms} ms）· ${lastProbeBase ?: ""}"
-                    else -> "不可达 · ${probe.note}"
+                    probe == null -> getString(R.string.admin_status_probe_not_tested)
+                    probe.reachable -> getString(R.string.admin_status_probe_reachable, probe.ms, lastProbeBase ?: "")
+                    else -> getString(R.string.admin_status_probe_unreachable, probe.note)
                 },
             )
-            append("\n最近 ${rows.size} 条审计：")
-            append(if (counts.isEmpty()) "无" else counts.joinToString(" · ") { "${it.key}=${it.value}" })
-            append("\n\n最近日志：\n")
-            append(AppLog.tail(this@McpAdminActivity, 10).joinToString("\n").ifBlank { "（无）" })
+            append(getString(R.string.admin_status_recent_audit, rows.size))
+            append(if (counts.isEmpty()) getString(R.string.admin_none) else counts.joinToString(" · ") { "${it.key}=${it.value}" })
+            append(getString(R.string.admin_status_recent_logs))
+            append(AppLog.tail(this@McpAdminActivity, 10).joinToString("\n").ifBlank { getString(R.string.admin_status_no_logs) })
         }
         findViewById<TextView>(R.id.statusBody).text = text
     }
@@ -454,13 +463,13 @@ class McpAdminActivity : AppCompatActivity() {
                 row(
                     title = client?.name?.takeIf { it.isNotBlank() } ?: p.clientId,
                     lines = listOf(
-                        "回调 ${hostOf(p.redirectUri)}",
-                        "scope ${p.scopes.joinToString(" ")} · 有效工具 ${effectiveToolCount(client, p.scopes)} 个",
-                        "发起 ${fmt(p.createdAt)} · 还有 ${(p.expiresAt - at).coerceAtLeast(0) / 1000} 秒过期",
+                        getString(R.string.admin_line_redirect, hostOf(p.redirectUri)),
+                        getString(R.string.admin_pending_scopes_tools, p.scopes.joinToString(" "), effectiveToolCount(client, p.scopes)),
+                        getString(R.string.admin_pending_created_expires, fmt(p.createdAt), (p.expiresAt - at).coerceAtLeast(0) / 1000),
                     ),
                     actions = listOf(
-                        "允许" to { decidePending(p.id, true) },
-                        "拒绝" to { decidePending(p.id, false) },
+                        getString(R.string.action_allow) to { decidePending(p.id, true) },
+                        getString(R.string.action_deny) to { decidePending(p.id, false) },
                     ),
                 ),
             )
@@ -470,7 +479,7 @@ class McpAdminActivity : AppCompatActivity() {
     private fun decidePending(id: String, approve: Boolean) {
         val ok = OAuth.decidePending(store, id, approve, OAuth.ALLOWED_SCOPES, now())
         audit(if (approve) "pending_allow" else "pending_deny", if (ok) "ok" else "failed", TokenFormat.prefixOf(id))
-        if (!ok) toast("请求已失效，或客户端已被吊销")
+        if (!ok) toast(getString(R.string.admin_toast_pending_stale))
         renderPending()
     }
 
@@ -481,15 +490,15 @@ class McpAdminActivity : AppCompatActivity() {
         box.removeAllViews()
         findViewById<MaterialSwitch>(R.id.switchConfirmNewClients).isChecked = config.confirmNewClients
         val all = store.clients().sortedBy { it.createdAt }
-        if (all.isEmpty()) box.addView(note("还没有客户端"))
+        if (all.isEmpty()) box.addView(note(getString(R.string.admin_clients_empty)))
         for (c in all.filter { it.status == McpStatus.CLIENT_PENDING }) {
             box.addView(
                 row(
-                    title = "${clientName(c)} · 待批准",
+                    title = getString(R.string.admin_client_title_pending, clientName(c)),
                     lines = clientLines(c),
                     actions = listOf(
-                        "批准" to { approveClient(c) },
-                        "拒绝" to { rejectClient(c) },
+                        getString(R.string.admin_btn_approve) to { approveClient(c) },
+                        getString(R.string.action_deny) to { rejectClient(c) },
                     ),
                 ),
             )
@@ -500,10 +509,10 @@ class McpAdminActivity : AppCompatActivity() {
                     title = clientName(c),
                     lines = clientLines(c),
                     actions = listOf(
-                        "工具策略" to { editClientPolicy(c) },
-                        "时间窗" to { editClientWindow(c) },
-                        "撤销全部令牌" to { revokeClientTokens(c) },
-                        "吊销客户端" to { confirmRevokeClient(c) },
+                        getString(R.string.admin_action_tool_policy) to { editClientPolicy(c) },
+                        getString(R.string.admin_action_time_window) to { editClientWindow(c) },
+                        getString(R.string.admin_btn_revoke_all) to { revokeClientTokens(c) },
+                        getString(R.string.admin_action_revoke_client) to { confirmRevokeClient(c) },
                     ),
                 ),
             )
@@ -511,24 +520,24 @@ class McpAdminActivity : AppCompatActivity() {
         for (c in all.filter { it.status == McpStatus.CLIENT_REVOKED }) {
             box.addView(
                 row(
-                    title = "${clientName(c)} · 已吊销",
+                    title = getString(R.string.admin_client_title_revoked, clientName(c)),
                     lines = clientLines(c),
-                    actions = listOf("删除" to { confirmDeleteClient(c) }),
+                    actions = listOf(getString(R.string.admin_btn_delete) to { confirmDeleteClient(c) }),
                 ),
             )
         }
     }
 
     private fun clientLines(c: ClientRow): List<String> = listOf(
-        "创建 ${fmt(c.createdAt)} · 最近使用 ${c.lastUsedAt?.let { fmt(it) } ?: "未用过"}",
-        "工具策略 ${policyText(c.toolPolicyJson)} · 时间窗 ${TimeWindow.describe(c.windowJson)}",
-        "回调 ${hostList(c.redirectUrisJson)}",
+        getString(R.string.admin_line_created_used, fmt(c.createdAt), c.lastUsedAt?.let { fmt(it) } ?: getString(R.string.admin_never_used)),
+        getString(R.string.admin_line_policy_window, policyText(c.toolPolicyJson), TimeWindow.describe(c.windowJson)),
+        getString(R.string.admin_line_redirect, hostList(c.redirectUrisJson)),
     )
 
     private fun approveClient(c: ClientRow) {
         store.approveClient(c.clientId, now())
         audit("client_approve", "ok", c.clientId)
-        toast("已批准「${c.name}」")
+        toast(getString(R.string.admin_toast_client_approved, c.name))
         renderClients()
         renderPending()
     }
@@ -536,16 +545,16 @@ class McpAdminActivity : AppCompatActivity() {
     private fun rejectClient(c: ClientRow) {
         store.rejectClient(c.clientId, now())
         audit("client_reject", "ok", c.clientId)
-        toast("已拒绝「${c.name}」（可再删除）")
+        toast(getString(R.string.admin_toast_client_rejected, c.name))
         renderClients()
     }
 
     private fun confirmRevokeClient(c: ClientRow) {
         AlertDialog.Builder(this)
-            .setTitle("吊销客户端")
-            .setMessage("「${c.name}」的所有访问/刷新令牌与未用授权码会立即失效，待确认请求一并拒绝。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("吊销") { _, _ ->
+            .setTitle(getString(R.string.admin_dialog_revoke_client_title))
+            .setMessage(getString(R.string.admin_dialog_revoke_client_msg, c.name))
+            .setNegativeButton(getString(R.string.admin_cancel), null)
+            .setPositiveButton(getString(R.string.admin_dialog_revoke)) { _, _ ->
                 store.revokeClient(c.clientId, now())
                 audit("client_revoke", "ok", c.clientId)
                 renderClients()
@@ -557,10 +566,10 @@ class McpAdminActivity : AppCompatActivity() {
 
     private fun confirmDeleteClient(c: ClientRow) {
         AlertDialog.Builder(this)
-            .setTitle("删除客户端")
-            .setMessage("只删除已吊销的「${c.name}」这一行；它的令牌已经吊销。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("删除") { _, _ ->
+            .setTitle(getString(R.string.admin_dialog_delete_client_title))
+            .setMessage(getString(R.string.admin_dialog_delete_client_msg, c.name))
+            .setNegativeButton(getString(R.string.admin_cancel), null)
+            .setPositiveButton(getString(R.string.admin_btn_delete)) { _, _ ->
                 store.deleteClient(c.clientId)
                 audit("client_delete", "ok", c.clientId)
                 renderClients()
@@ -574,14 +583,14 @@ class McpAdminActivity : AppCompatActivity() {
         val at = now()
         for (f in families) store.revokeFamily(f, at)
         audit("client_tokens_revoke", "ok", "${c.clientId} families=${families.size}")
-        toast(if (families.isEmpty()) "「${c.name}」没有有效令牌" else "已撤销 ${families.size} 组令牌")
+        toast(if (families.isEmpty()) getString(R.string.admin_toast_client_no_tokens, c.name) else getString(R.string.admin_toast_revoked_token_groups, families.size))
         renderTokens()
     }
 
     private fun createClientFromForm() {
         val name = text(R.id.newClientName)
         val uris = text(R.id.newClientRedirects).lines().map { it.trim() }.filter { it.isNotEmpty() }
-        if (uris.isEmpty()) return formMsg(R.id.clientMsg, "至少填一个回调地址")
+        if (uris.isEmpty()) return formMsg(R.id.clientMsg, getString(R.string.admin_err_redirect_required))
         val body = JSONObject()
             .put("client_name", name)
             .put("redirect_uris", JSONArray(uris))
@@ -590,7 +599,7 @@ class McpAdminActivity : AppCompatActivity() {
             // 管理员本人在管理页手工创建 ⇒ 直接 active（批准环节就是这次点击）
             OAuth.registerClient(store, body, confirmNewClients = false, now = now())
         } catch (e: OAuthError) {
-            return formMsg(R.id.clientMsg, "注册失败：${e.desc}")
+            return formMsg(R.id.clientMsg, getString(R.string.admin_err_register_failed, e.desc))
         }
         audit("client_create", "ok", out.optString("client_id"))
         findViewById<TextInputEditText>(R.id.newClientName).setText("")
@@ -598,9 +607,9 @@ class McpAdminActivity : AppCompatActivity() {
         formMsg(R.id.clientMsg, null)
         renderClients()
         AlertDialog.Builder(this)
-            .setTitle("客户端已注册")
-            .setMessage("client_id：${out.optString("client_id")}\n回调：${out.optJSONArray("redirect_uris")}")
-            .setPositiveButton("好", null)
+            .setTitle(getString(R.string.admin_dialog_client_registered_title))
+            .setMessage(getString(R.string.admin_dialog_client_registered_msg, out.optString("client_id"), out.optJSONArray("redirect_uris").toString()))
+            .setPositiveButton(getString(R.string.admin_ok), null)
             .showTracked()
     }
 
@@ -638,32 +647,32 @@ class McpAdminActivity : AppCompatActivity() {
 
     private fun editClientPolicy(c: ClientRow) {
         editJson(
-            title = "「${c.name}」工具策略",
-            hint = "JSON：null/留空 = 不限；[] = 全禁；[\"hc_status\"] 白名单",
+            title = getString(R.string.admin_dialog_policy_title, c.name),
+            hint = getString(R.string.admin_hint_policy_full),
             initial = c.toolPolicyJson,
         ) { input -> applyClientPolicy(c.clientId, input) }
     }
 
     private fun editClientWindow(c: ClientRow) {
         editJson(
-            title = "「${c.name}」时间窗",
-            hint = "JSON：留空 = 不限；单段 {\"days\":[1,2,3,4,5],\"start\":\"08:00\",\"end\":\"23:00\"}；多段 {\"tz\":\"Asia/Shanghai\",\"weekly\":{\"mon\":[[\"09:00\",\"12:00\"]]}}",
+            title = getString(R.string.admin_dialog_window_title, c.name),
+            hint = getString(R.string.admin_hint_window_full),
             initial = c.windowJson,
         ) { input -> applyClientWindow(c.clientId, input) }
     }
 
     private fun editKeyPolicy(k: KeyRow) {
         editJson(
-            title = "「${k.label}」工具策略",
-            hint = "JSON：留空 = 不限；[\"hc_status\"] 白名单",
+            title = getString(R.string.admin_dialog_policy_title, k.label),
+            hint = getString(R.string.admin_hint_policy_simple),
             initial = k.toolPolicyJson,
         ) { input -> applyKeyPolicy(k.id, input) }
     }
 
     private fun editKeyWindow(k: KeyRow) {
         editJson(
-            title = "「${k.label}」时间窗",
-            hint = "JSON：留空 = 不限；单段 {\"days\":[1,2,3,4,5],\"start\":\"08:00\",\"end\":\"23:00\"}；多段 {\"tz\":\"Asia/Shanghai\",\"weekly\":{\"mon\":[[\"09:00\",\"12:00\"]]}}",
+            title = getString(R.string.admin_dialog_window_title, k.label),
+            hint = getString(R.string.admin_hint_window_full),
             initial = k.windowJson,
         ) { input -> applyKeyWindow(k.id, input) }
     }
@@ -715,15 +724,15 @@ class McpAdminActivity : AppCompatActivity() {
         val dialog = AlertDialog.Builder(this)
             .setTitle(title)
             .setView(box)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("保存", null)
+            .setNegativeButton(getString(R.string.admin_cancel), null)
+            .setPositiveButton(getString(R.string.admin_save), null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 if (save(input.text.toString())) {
                     dialog.dismiss()
                 } else {
-                    input.error = "格式不对（未保存，库里保持原值）"
+                    input.error = getString(R.string.admin_err_bad_format)
                 }
             }
         }
@@ -736,20 +745,20 @@ class McpAdminActivity : AppCompatActivity() {
         val box = findViewById<LinearLayout>(R.id.keyBox)
         box.removeAllViews()
         val keys = store.keys().sortedBy { it.id }
-        if (keys.isEmpty()) box.addView(note("还没有静态 key"))
+        if (keys.isEmpty()) box.addView(note(getString(R.string.admin_keys_empty)))
         for (k in keys) {
             val actions = ArrayList<Pair<String, () -> Unit>>()
             if (k.revokedAt == null) {
-                actions.add("工具策略" to { editKeyPolicy(k) })
-                actions.add("时间窗" to { editKeyWindow(k) })
-                actions.add("撤销" to { confirmRevokeKey(k) })
+                actions.add(getString(R.string.admin_action_tool_policy) to { editKeyPolicy(k) })
+                actions.add(getString(R.string.admin_action_time_window) to { editKeyWindow(k) })
+                actions.add(getString(R.string.admin_action_revoke) to { confirmRevokeKey(k) })
             }
             box.addView(
                 row(
-                    title = "${k.label}${if (k.revokedAt != null) " · 已撤销" else ""}".trim(),
+                    title = if (k.revokedAt != null) getString(R.string.admin_client_title_revoked, k.label) else k.label,
                     lines = listOf(
-                        "创建 ${fmt(k.createdAt)} · 最近使用 ${k.lastUsedAt?.let { fmt(it) } ?: "未用过"}",
-                        "工具策略 ${policyText(k.toolPolicyJson)} · 时间窗 ${TimeWindow.describe(k.windowJson)}",
+                        getString(R.string.admin_line_created_used, fmt(k.createdAt), k.lastUsedAt?.let { fmt(it) } ?: getString(R.string.admin_never_used)),
+                        getString(R.string.admin_line_policy_window, policyText(k.toolPolicyJson), TimeWindow.describe(k.windowJson)),
                     ),
                     actions = actions,
                 ),
@@ -759,10 +768,10 @@ class McpAdminActivity : AppCompatActivity() {
 
     private fun confirmRevokeKey(k: KeyRow) {
         AlertDialog.Builder(this)
-            .setTitle("撤销静态 key")
-            .setMessage("「${k.label}」立刻失效（用它的脚本会开始收 401）。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("撤销") { _, _ ->
+            .setTitle(getString(R.string.admin_dialog_revoke_key_title))
+            .setMessage(getString(R.string.admin_dialog_revoke_key_msg, k.label))
+            .setNegativeButton(getString(R.string.admin_cancel), null)
+            .setPositiveButton(getString(R.string.admin_dialog_revoke)) { _, _ ->
                 store.revokeKey(k.id, now())
                 audit("key_revoke", "ok", k.label)
                 renderKeys()
@@ -772,22 +781,22 @@ class McpAdminActivity : AppCompatActivity() {
 
     private fun createKeyFromForm() {
         val label = text(R.id.keyLabel)
-        if (label.isEmpty()) return formMsg(R.id.keyMsg, "先给 key 起个标签")
+        if (label.isEmpty()) return formMsg(R.id.keyMsg, getString(R.string.admin_err_key_label_required))
         val raw = try {
             createStaticKey(
                 label,
                 text(R.id.keyPolicy).takeIf { it.isNotEmpty() },
                 text(R.id.keyWindow).takeIf { it.isNotEmpty() },
-            ) ?: return formMsg(R.id.keyMsg, "会话已锁定，请重新解锁后再创建")
+            ) ?: return formMsg(R.id.keyMsg, getString(R.string.admin_err_session_locked))
         } catch (e: IllegalArgumentException) {
-            return formMsg(R.id.keyMsg, "策略/时间窗格式不对：没有创建（库里保持原值）")
+            return formMsg(R.id.keyMsg, getString(R.string.admin_err_key_bad_format))
         }
         findViewById<TextInputEditText>(R.id.keyLabel).setText("")
         findViewById<TextInputEditText>(R.id.keyPolicy).setText("")
         findViewById<TextInputEditText>(R.id.keyWindow).setText("")
         formMsg(R.id.keyMsg, null)
         renderKeys()
-        showSecretOnce("静态 key「$label」", raw, "只显示这一次；库里只有 SHA-256，丢了只能重建。")
+        showSecretOnce(getString(R.string.admin_secret_key_title, label), raw, getString(R.string.admin_secret_key_note))
     }
 
     /**
@@ -812,20 +821,25 @@ class McpAdminActivity : AppCompatActivity() {
         val live = store.tokens()
             .filter { it.revokedAt == null && it.expiresAt > at }
             .sortedByDescending { it.createdAt }
-        if (live.isEmpty()) box.addView(note("没有有效令牌"))
+        if (live.isEmpty()) box.addView(note(getString(R.string.admin_tokens_empty)))
         for (t in live.take(MAX_TOKEN_ROWS)) {
             box.addView(
                 row(
-                    title = "${t.prefix}… · ${if (t.kind == McpStatus.KIND_REFRESH) "刷新" else "访问"}",
-                    lines = listOf(
-                        "客户端 ${store.client(t.clientId)?.name ?: t.clientId}",
-                        "过期 ${fmt(t.expiresAt)} · 最近使用 ${t.lastUsedAt?.let { fmt(it) } ?: "未用过"}",
+                    title = getString(
+                        R.string.admin_token_title,
+                        t.prefix,
+                        if (t.kind == McpStatus.KIND_REFRESH) getString(R.string.admin_token_kind_refresh)
+                        else getString(R.string.admin_token_kind_access),
                     ),
-                    actions = listOf("撤销" to { revokeToken(t) }),
+                    lines = listOf(
+                        getString(R.string.admin_token_client, store.client(t.clientId)?.name ?: t.clientId),
+                        getString(R.string.admin_token_line_expires_used, fmt(t.expiresAt), t.lastUsedAt?.let { fmt(it) } ?: getString(R.string.admin_never_used)),
+                    ),
+                    actions = listOf(getString(R.string.admin_action_revoke) to { revokeToken(t) }),
                 ),
             )
         }
-        if (live.size > MAX_TOKEN_ROWS) box.addView(note("只显示最近 $MAX_TOKEN_ROWS 个（共 ${live.size} 个）"))
+        if (live.size > MAX_TOKEN_ROWS) box.addView(note(getString(R.string.admin_tokens_limit, MAX_TOKEN_ROWS, live.size)))
     }
 
     private fun revokeToken(t: TokenRow) {
@@ -837,16 +851,16 @@ class McpAdminActivity : AppCompatActivity() {
     private fun confirmRevokeAllTokens() {
         if (!requireUnlocked()) return
         AlertDialog.Builder(this)
-            .setTitle("撤销全部令牌")
-            .setMessage("所有客户端的访问/刷新令牌立即失效；它们要重新授权。静态 key 不受影响。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("全部撤销") { _, _ ->
+            .setTitle(getString(R.string.admin_dialog_revoke_all_title))
+            .setMessage(getString(R.string.admin_dialog_revoke_all_msg))
+            .setNegativeButton(getString(R.string.admin_cancel), null)
+            .setPositiveButton(getString(R.string.admin_dialog_revoke_all_confirm)) { _, _ ->
                 val at = now()
                 val families = store.tokens().filter { it.revokedAt == null }.map { it.familyId }.distinct()
                 for (f in families) store.revokeFamily(f, at)
                 audit("tokens_revoke_all", "ok", "families=${families.size}")
                 renderTokens()
-                toast("已撤销 ${families.size} 组令牌")
+                toast(getString(R.string.admin_toast_revoked_token_groups, families.size))
             }
             .showTracked()
     }
@@ -859,12 +873,12 @@ class McpAdminActivity : AppCompatActivity() {
         findViewById<MaterialSwitch>(R.id.switchConfirmNewClients).isChecked = config.confirmNewClients
 
         val hint = findViewById<TextView>(R.id.loopbackHint)
-        val base = "仅回环免鉴权：还要把上面的『要求 Bearer』关掉才生效；公网/tunnel 与带转发头的请求永远 401。"
+        val base = getString(R.string.admin_loopback_hint_base)
         val blockedPublic = Tunnel.publicEnabled(config)
         hint.text = buildString {
             append(base)
-            if (blockedPublic) append("\n现在无效：公网/隧道开着（鉴权被强制开启）。")
-            else if (config.allowLoopbackNoAuth && config.requireAuth) append("\n现在无效：requireAuth 仍为开。")
+            if (blockedPublic) append(getString(R.string.admin_loopback_hint_public))
+            else if (config.allowLoopbackNoAuth && config.requireAuth) append(getString(R.string.admin_loopback_hint_require_auth))
         }
         hint.setTextColor(
             if (blockedPublic || (config.allowLoopbackNoAuth && config.requireAuth)) hint.m3("colorError")
@@ -881,9 +895,9 @@ class McpAdminActivity : AppCompatActivity() {
 
         val totpOn = TotpSecret.enabled(this)
         findViewById<TextView>(R.id.totpStatus).text = if (totpOn) {
-            "TOTP：已启用。解锁要先验证动态码（RFC 6238，30 秒 6 位）。恢复路径是这台设备的屏幕锁。"
+            getString(R.string.admin_totp_status_on)
         } else {
-            "TOTP：未启用。启用后解锁除密码外还要动态码（自写 HMAC-SHA1，无第三方依赖）。"
+            getString(R.string.admin_totp_status_off)
         }
         findViewById<MaterialButton>(R.id.btnTotpEnable).visibility = if (totpOn) View.GONE else View.VISIBLE
         findViewById<MaterialButton>(R.id.btnTotpDisable).visibility = if (totpOn) View.VISIBLE else View.GONE
@@ -910,24 +924,14 @@ class McpAdminActivity : AppCompatActivity() {
         val mode = config.tunnelMode
         val notice = findViewById<TextView>(R.id.publicNotice)
         val text = when {
-            public && mode == McpConfig.TUNNEL_OFF -> buildString {
-                append("公网基址已设置（隧道模式关闭）：issuer = ")
-                append(McpRouter.endpointsOf(config).issuer)
-                append("。旧令牌全部失效，客户端要重新授权；鉴权已强制开启，空闲不自动停服。")
-                append("\n不用 cloudflared 时，请自行把该地址转发到 127.0.0.1:")
-                append(McpService.PORT).append("。")
-            }
-            public -> buildString {
-                append("公网已开启：issuer = ").append(McpRouter.endpointsOf(config).issuer)
-                append("。旧令牌全部失效，客户端要重新授权；鉴权已强制开启，空闲不自动停服。")
-                append("\n管理页只在 app 内：HTTP 上没有 /admin 路由，隧道只转发 /mcp 与 OAuth/发现端点。")
-            }
-            on -> buildString {
-                append("隧道 ").append(Tunnel.modeLabel(mode))
-                append(" 已保存，但公网基址为空：issuer 仍是本机。把 cloudflared 给的 https 地址填上再保存；")
-                append("鉴权已强制开启。")
-            }
-            draftTunnelMode != mode -> "还没保存：保存公网设置后，公网/隧道会强制开启鉴权。"
+            public && mode == McpConfig.TUNNEL_OFF -> getString(
+                R.string.admin_public_notice_base_only,
+                McpRouter.endpointsOf(config).issuer,
+                McpService.PORT,
+            )
+            public -> getString(R.string.admin_public_notice_public, McpRouter.endpointsOf(config).issuer)
+            on -> getString(R.string.admin_public_notice_tunnel_no_base, Tunnel.modeLabel(mode))
+            draftTunnelMode != mode -> getString(R.string.admin_public_notice_draft)
             else -> ""
         }
         notice.text = text
@@ -936,9 +940,9 @@ class McpAdminActivity : AppCompatActivity() {
 
         val tokenSaved = !Secure.getString(this, Tunnel.SECURE_KEY).isNullOrBlank()
         findViewById<TextView>(R.id.tunnelTokenStatus).text = when {
-            tokenSaved -> "tunnel token：已保存（密文，界面不回显）。要换就粘一个新的再保存。"
-            draftTunnelMode == McpConfig.TUNNEL_NAMED -> "tunnel token：未保存 —— named tunnel 必须有它。"
-            else -> "tunnel token：未保存（quick tunnel 不需要）。"
+            tokenSaved -> getString(R.string.admin_token_status_saved)
+            draftTunnelMode == McpConfig.TUNNEL_NAMED -> getString(R.string.admin_token_status_missing_named)
+            else -> getString(R.string.admin_token_status_missing_other)
         }
         findViewById<MaterialButton>(R.id.btnClearTunnelToken).visibility =
             if (tokenSaved) View.VISIBLE else View.GONE
@@ -951,20 +955,14 @@ class McpAdminActivity : AppCompatActivity() {
 
     /** 命令预览：**只有占位符版**（token 从不进这个 TextView，也不进日志）。 */
     private fun tunnelPreview(mode: String, tokenSaved: Boolean): String = when (mode) {
-        McpConfig.TUNNEL_OFF -> "隧道关闭：不需要 cloudflared。"
-        McpConfig.TUNNEL_NAMED -> buildString {
-            append("named tunnel（隧道名只写在 Cloudflare 侧，不作位置参数）：\n")
-            append(Tunnel.commandFor(mode, null))
-            append("\n")
-            append(
-                if (tokenSaved) "token 已保存：要用真 token 就按「复制完整命令」。"
-                else "先把 tunnel token 粘进来并保存。",
-            )
-        }
-        else -> buildString {
-            append("quick tunnel（临时 trycloudflare.com 域名，cloudflared 重启就换）：\n")
-            append(Tunnel.commandFor(mode, null))
-        }
+        McpConfig.TUNNEL_OFF -> getString(R.string.admin_preview_off)
+        McpConfig.TUNNEL_NAMED -> getString(
+            R.string.admin_preview_named,
+            Tunnel.commandFor(mode, null),
+            if (tokenSaved) getString(R.string.admin_preview_named_token_saved)
+            else getString(R.string.admin_preview_named_token_missing),
+        )
+        else -> getString(R.string.admin_preview_quick, Tunnel.commandFor(mode, null))
     }
 
     private fun changePassword() {
@@ -976,23 +974,23 @@ class McpAdminActivity : AppCompatActivity() {
             this.hint = hint
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
-        val first = field("新密码（至少 $MIN_PASSWORD 位）")
-        val second = field("再输一次")
+        val first = field(getString(R.string.admin_hint_new_password, MIN_PASSWORD))
+        val second = field(getString(R.string.admin_hint_password_again))
         box.addView(first)
         box.addView(second)
         val dialog = AlertDialog.Builder(this)
-            .setTitle("修改管理员密码")
+            .setTitle(getString(R.string.admin_btn_change_password))
             .setView(box)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("保存", null)
+            .setNegativeButton(getString(R.string.admin_cancel), null)
+            .setPositiveButton(getString(R.string.admin_save), null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val a = first.text.toString()
                 val b = second.text.toString()
                 when {
-                    a.length < MIN_PASSWORD -> first.error = "至少 $MIN_PASSWORD 位"
-                    a != b -> second.error = "两次输入不一致"
+                    a.length < MIN_PASSWORD -> first.error = getString(R.string.admin_err_min_password, MIN_PASSWORD)
+                    a != b -> second.error = getString(R.string.admin_err_password_mismatch)
                     else -> {
                         dialog.dismiss()
                         setAdminPassword(a)
@@ -1008,19 +1006,19 @@ class McpAdminActivity : AppCompatActivity() {
             val hash = withContext(Dispatchers.Default) { AdminGate.hash(pw) }
             config.adminPasswordHash = hash
             audit("admin_password_set", "ok", "change")
-            toast("管理员密码已更新")
+            toast(getString(R.string.admin_toast_password_updated))
         }
     }
 
     private fun beginTotpSetup() {
-        if (TotpSecret.enabled(this)) return toast("TOTP 已经启用了")
+        if (TotpSecret.enabled(this)) return toast(getString(R.string.admin_toast_totp_already_on))
         val secret = Totp.secret()
-        val uri = Totp.uri(secret, "HC Bridge", "MCP 管理")
+        val uri = Totp.uri(secret, "HC Bridge", getString(R.string.admin_totp_account))
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
         }
-        box.addView(note("1) 把这个密钥加进验证器（手动输入或用它生成 URI）。\n2) 输入验证器当前的 6 位码；验证通过才真正启用。"))
+        box.addView(note(getString(R.string.admin_totp_setup_note)))
         box.addView(
             TextView(this).apply {
                 text = secret
@@ -1038,27 +1036,27 @@ class McpAdminActivity : AppCompatActivity() {
             },
         )
         val code = EditText(this).apply {
-            hint = "6 位动态码"
+            hint = getString(R.string.hint_totp)
             inputType = InputType.TYPE_CLASS_NUMBER
         }
         box.addView(code)
         val dialog = AlertDialog.Builder(this)
-            .setTitle("启用 TOTP")
+            .setTitle(getString(R.string.admin_btn_totp_enable))
             .setView(box)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("确认启用", null)
+            .setNegativeButton(getString(R.string.admin_cancel), null)
+            .setPositiveButton(getString(R.string.admin_btn_totp_confirm), null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 if (!AdminThrottle.claimTotp(secret, code.text.toString(), now())) {
-                    code.error = "码不对或已用过（检查手机与验证器的时钟）"
+                    code.error = getString(R.string.admin_err_totp_bad)
                     return@setOnClickListener
                 }
                 TotpSecret.set(this, secret)
                 audit("totp_enable", "ok", null)
                 dialog.dismiss()
                 renderSecurity()
-                toast("TOTP 已启用：下次解锁要动态码")
+                toast(getString(R.string.admin_toast_totp_enabled))
             }
         }
         track(dialog)
@@ -1066,14 +1064,14 @@ class McpAdminActivity : AppCompatActivity() {
 
     private fun confirmDisableTotp() {
         AlertDialog.Builder(this)
-            .setTitle("关闭 TOTP")
-            .setMessage("关闭后只用管理员密码（或屏幕锁）解锁管理页。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("关闭") { _, _ ->
+            .setTitle(getString(R.string.admin_btn_totp_disable))
+            .setMessage(getString(R.string.admin_dialog_totp_disable_msg))
+            .setNegativeButton(getString(R.string.admin_cancel), null)
+            .setPositiveButton(getString(R.string.admin_dialog_totp_disable_confirm)) { _, _ ->
                 TotpSecret.set(this, null)
                 audit("totp_disable", "ok", null)
                 renderSecurity()
-                toast("TOTP 已关闭")
+                toast(getString(R.string.admin_toast_totp_disabled))
             }
             .showTracked()
     }
@@ -1095,7 +1093,7 @@ class McpAdminActivity : AppCompatActivity() {
         if (!requireUnlocked()) return
         val raw = text(R.id.publicBase)
         if (!Tunnel.validatePublicBase(raw)) {
-            return toast("公网基址必须是 https://host（不带路径、查询或尾部斜杠）")
+            return toast(getString(R.string.admin_err_public_base_invalid))
         }
         val mode = draftTunnelMode
         // 存**归一化**值：`Endpoints.from` 会把 host 折小写、去掉 `:443`；
@@ -1106,7 +1104,7 @@ class McpAdminActivity : AppCompatActivity() {
         if (mode == McpConfig.TUNNEL_NAMED && token.isEmpty() &&
             Secure.getString(this, Tunnel.SECURE_KEY).isNullOrBlank()
         ) {
-            return toast("named tunnel 需要 tunnel token：先粘进来再保存")
+            return toast(getString(R.string.admin_err_named_token_required))
         }
         val before = McpRouter.endpointsOf(config).issuer
         config.publicBase = base
@@ -1127,10 +1125,10 @@ class McpAdminActivity : AppCompatActivity() {
         val after = McpRouter.endpointsOf(config).issuer
         toast(
             when {
-                base != null && after != before -> "公网已开启：issuer → $after，旧令牌需重新授权"
-                base != null -> "已保存：issuer 仍是 $after"
-                Tunnel.publicEnabled(config) -> "已保存：${Tunnel.modeLabel(config.tunnelMode)}，issuer 仍是 $after"
-                else -> "已恢复只走本机（鉴权不会自动关）"
+                base != null && after != before -> getString(R.string.admin_toast_public_enabled, after)
+                base != null -> getString(R.string.admin_toast_saved_issuer, after)
+                Tunnel.publicEnabled(config) -> getString(R.string.admin_toast_saved_tunnel_issuer, Tunnel.modeLabel(config.tunnelMode), after)
+                else -> getString(R.string.admin_toast_restored_local)
             },
         )
     }
@@ -1142,12 +1140,12 @@ class McpAdminActivity : AppCompatActivity() {
     private fun copyTunnelCommand(withToken: Boolean) {
         if (!requireUnlocked()) return
         val mode = draftTunnelMode
-        if (mode == McpConfig.TUNNEL_OFF) return toast("隧道是关闭状态：不需要 cloudflared 命令")
+        if (mode == McpConfig.TUNNEL_OFF) return toast(getString(R.string.admin_toast_tunnel_off))
         val saved = Secure.getString(this, Tunnel.SECURE_KEY)
         if (!withToken || mode != McpConfig.TUNNEL_NAMED || saved.isNullOrBlank()) {
             copy(Tunnel.commandFor(mode, null))
             audit("tunnel_command", "ok", "placeholder")
-            if (withToken && mode == McpConfig.TUNNEL_NAMED) toast("还没存 tunnel token：先粘进来并保存")
+            if (withToken && mode == McpConfig.TUNNEL_NAMED) toast(getString(R.string.admin_toast_token_missing))
             return
         }
         val cmd = Tunnel.commandFor(mode, saved)
@@ -1179,14 +1177,14 @@ class McpAdminActivity : AppCompatActivity() {
     private fun confirmClearTunnelToken() {
         if (!requireUnlocked()) return
         AlertDialog.Builder(this)
-            .setTitle("清除 tunnel token")
-            .setMessage("清除后「复制完整命令」只能给出占位符，named tunnel 也起不来，直到重新粘一个 token。")
-            .setNegativeButton("取消", null)
-            .setPositiveButton("清除") { _, _ ->
+            .setTitle(getString(R.string.admin_dialog_clear_token_title))
+            .setMessage(getString(R.string.admin_dialog_clear_token_msg))
+            .setNegativeButton(getString(R.string.admin_cancel), null)
+            .setPositiveButton(getString(R.string.admin_dialog_clear_confirm)) { _, _ ->
                 Secure.putString(this, Tunnel.SECURE_KEY, null)
                 audit("tunnel_token", "ok", "cleared")
                 renderTunnelSection()
-                toast("已清除 tunnel token")
+                toast(getString(R.string.admin_toast_token_cleared))
             }
             .showTracked()
     }
@@ -1200,22 +1198,22 @@ class McpAdminActivity : AppCompatActivity() {
         if (!requireUnlocked()) return
         val typed = text(R.id.publicBase).ifEmpty { config.publicBase ?: "" }
         if (!Tunnel.validatePublicBase(typed) || typed.isBlank()) {
-            return toast("先填一个合法的公网基址（https://host，不带路径）")
+            return toast(getString(R.string.admin_err_probe_base_required))
         }
         // 比较**归一化**后的值：输入框里可能还是大写/`:443`，与库里的写法不同但其实是同一个地址
-        val raw = Tunnel.normalizePublicBase(typed) ?: return toast("公网基址不合法")
+        val raw = Tunnel.normalizePublicBase(typed) ?: return toast(getString(R.string.admin_err_public_base_invalid_simple))
         // 元数据里的 resource 由**已保存**的 publicBase 决定：没保存就探，必然"地址不一致"
         if (raw != config.publicBase) {
-            return toast("先保存这个公网基址再检测（issuer 还没切过去）")
+            return toast(getString(R.string.admin_err_probe_save_first))
         }
         val out = findViewById<TextView>(R.id.tunnelProbeResult)
         val button = findViewById<MaterialButton>(R.id.btnTunnelProbe)
         out.setTextColor(out.m3("colorOnSurfaceVariant"))
-        out.text = "检测中：GET $raw/health …"
+        out.text = getString(R.string.admin_probe_running, raw)
         button.isEnabled = false
         scope.launch {
             val r = withContext(Dispatchers.IO) { TunnelProbe().probe(raw) }
-            out.text = if (r.reachable) "可达（${r.ms} ms）：${r.note}" else "不可达（${r.ms} ms）：${r.note}"
+            out.text = if (r.reachable) getString(R.string.admin_probe_reachable, r.ms, r.note) else getString(R.string.admin_probe_unreachable, r.ms, r.note)
             out.setTextColor(if (r.reachable) out.m3("colorPrimary") else out.m3("colorError"))
             button.isEnabled = true
             lastProbe = r
@@ -1251,14 +1249,14 @@ class McpAdminActivity : AppCompatActivity() {
 
         val rows = store.auditRows(200, actor = actor, action = action, result = result)
         findViewById<TextView>(R.id.auditChainStatus).text = if (store.auditChainOk()) {
-            "审计链：完好（哈希链自洽）· 显示 ${rows.size}/${all.size} 条"
+            getString(R.string.admin_audit_chain_ok, rows.size, all.size)
         } else {
-            "审计链：校验失败 —— 有人直改或删过 audit_log 行"
+            getString(R.string.admin_audit_chain_bad)
         }
 
         val box = findViewById<LinearLayout>(R.id.auditBox)
         box.removeAllViews()
-        if (rows.isEmpty()) box.addView(note("没有匹配的记录"))
+        if (rows.isEmpty()) box.addView(note(getString(R.string.admin_audit_empty)))
         for (r in rows) {
             box.addView(
                 row(
@@ -1278,7 +1276,7 @@ class McpAdminActivity : AppCompatActivity() {
         for (v in options) {
             group.addView(
                 Chip(this).apply {
-                    text = v?.take(24) ?: "全部"
+                    text = v?.take(24) ?: getString(R.string.admin_filter_all)
                     isCheckable = true
                     isChecked = v == selected
                     setOnClickListener { pick(v) }
@@ -1300,22 +1298,22 @@ class McpAdminActivity : AppCompatActivity() {
     private fun fmt(at: Long): String = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(at))
 
     private fun hostOf(uri: String): String =
-        runCatching { URI(uri).host }.getOrNull() ?: "（无法解析）"
+        runCatching { URI(uri).host }.getOrNull() ?: getString(R.string.admin_unparseable)
 
     private fun hostList(json: String): String {
-        val arr = runCatching { JSONArray(json) }.getOrNull() ?: return "（无法解析）"
+        val arr = runCatching { JSONArray(json) }.getOrNull() ?: return getString(R.string.admin_unparseable)
         val hosts = ArrayList<String>(arr.length())
         for (i in 0 until arr.length()) hosts.add(hostOf(arr.optString(i, "")))
         return hosts.joinToString(", ")
     }
 
     private fun policyText(json: String?): String {
-        if (json == null) return "不限"
-        val names = runCatching { ToolPolicy.names(json) }.getOrNull() ?: return "损坏（全部拒绝）"
-        if (names == null) return "不限"
-        if (names.isEmpty()) return "全禁"
+        if (json == null) return getString(R.string.admin_policy_unlimited)
+        val names = runCatching { ToolPolicy.names(json) }.getOrNull() ?: return getString(R.string.admin_policy_corrupt)
+        if (names == null) return getString(R.string.admin_policy_unlimited)
+        if (names.isEmpty()) return getString(R.string.admin_policy_deny_all)
         val head = names.take(3).joinToString(",")
-        return if (names.size > 3) "$head…（${names.size} 个）" else head
+        return if (names.size > 3) getString(R.string.admin_policy_count, head, names.size) else head
     }
 
     private fun effectiveToolCount(client: ClientRow?, scopes: List<String>): Int {
@@ -1394,8 +1392,8 @@ class McpAdminActivity : AppCompatActivity() {
             AlertDialog.Builder(this)
                 .setTitle(title)
                 .setView(box)
-                .setNeutralButton("复制") { _, _ -> copy(secret) }
-                .setPositiveButton("好", null)
+                .setNeutralButton(getString(R.string.admin_copy)) { _, _ -> copy(secret) }
+                .setPositiveButton(getString(R.string.admin_ok), null)
                 .create(),
             onDismiss = { clearClipboardIfOurs(secret) },
         )
@@ -1427,7 +1425,7 @@ class McpAdminActivity : AppCompatActivity() {
             }
         }
         cm.setPrimaryClip(clip)
-        toast("已复制")
+        toast(getString(R.string.admin_toast_copied))
     }
 
     private fun clearClipboardIfOurs(value: String) = clearClipboardIfOurs(this, value)

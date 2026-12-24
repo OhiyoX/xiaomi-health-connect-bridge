@@ -17,7 +17,7 @@
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
         app:navigationIcon="@drawable/ic_arrow_back"
-        app:title="MCP 管理" />
+        app:title="@string/title_mcp_admin" />
 
     <!-- 管理员门：与 WebView 宿主共用同一份 markup（view_admin_gate.xml） -->
     <include
@@ -68,7 +68,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="状态"
+                            android:text="@string/admin_section_status"
                             android:textAppearance="?attr/textAppearanceTitleMedium" />
 
                         <com.google.android.material.button.MaterialButton
@@ -76,7 +76,8 @@
                             style="@style/Widget.Material3.Button.TextButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="刷新" />
+                            android:layout_marginStart="8dp"
+                            android:text="@string/action_refresh" />
                     </LinearLayout>
 
                     <TextView
@@ -117,7 +118,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="待确认请求"
+                            android:text="@string/admin_section_pending"
                             android:textAppearance="?attr/textAppearanceTitleMedium" />
 
                         <com.google.android.material.button.MaterialButton
@@ -125,14 +126,15 @@
                             style="@style/Widget.Material3.Button.TextButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="刷新" />
+                            android:layout_marginStart="8dp"
+                            android:text="@string/action_refresh" />
                     </LinearLayout>
 
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="PC 浏览器打不开手机 app 时，直接用这里的允许/拒绝完成授权。"
+                        android:text="@string/admin_pending_hint"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -141,7 +143,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="没有待确认请求"
+                        android:text="@string/admin_pending_empty"
                         android:textAppearance="?attr/textAppearanceBodyMedium"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -173,14 +175,14 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="客户端"
+                        android:text="@string/admin_section_clients"
                         android:textAppearance="?attr/textAppearanceTitleMedium" />
 
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="只批准你自己发起的客户端；不要替别人点允许，也不要把授权链接转发给别人。"
+                        android:text="@string/consent_warning"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorError" />
 
@@ -189,7 +191,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="新注册客户端需要管理员批准"
+                        android:text="@string/admin_switch_confirm_new_clients"
                         android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                     <LinearLayout
@@ -203,7 +205,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:text="手工新建客户端"
+                        android:text="@string/admin_new_client_heading"
                         android:textAppearance="?attr/textAppearanceLabelLarge"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -212,7 +214,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:hint="客户端名称">
+                        android:hint="@string/admin_hint_client_name">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/newClientName"
@@ -227,7 +229,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:hint="回调地址（每行一个，https 或回环 http）">
+                        android:hint="@string/admin_hint_client_redirects">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/newClientRedirects"
@@ -245,7 +247,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="注册客户端" />
+                        android:text="@string/admin_btn_register_client" />
 
                     <TextView
                         android:id="@+id/clientMsg"
@@ -277,14 +279,14 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="静态 key"
+                        android:text="@string/admin_section_keys"
                         android:textAppearance="?attr/textAppearanceTitleMedium" />
 
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="给脚本/终端用（mcp.json 里的 Authorization）。明文只在创建时显示一次，库里只有 SHA-256。"
+                        android:text="@string/admin_keys_hint"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -299,7 +301,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:text="新建静态 key"
+                        android:text="@string/admin_new_key_heading"
                         android:textAppearance="?attr/textAppearanceLabelLarge"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -308,7 +310,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:hint="标签（如 termux）">
+                        android:hint="@string/admin_hint_key_label">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/keyLabel"
@@ -323,7 +325,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:hint="工具策略（可空，如 [&quot;hc_status&quot;]）">
+                        android:hint="@string/admin_hint_key_policy">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/keyPolicy"
@@ -338,7 +340,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:hint="时间窗（可空，如 {&quot;days&quot;:[1,2,3,4,5],&quot;start&quot;:&quot;08:00&quot;,&quot;end&quot;:&quot;23:00&quot;}）">
+                        android:hint="@string/admin_hint_key_window">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/keyWindow"
@@ -354,7 +356,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="创建静态 key（显示一次）" />
+                        android:text="@string/admin_btn_create_key" />
 
                     <TextView
                         android:id="@+id/keyMsg"
@@ -369,7 +371,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="16dp"
-                        android:text="访问 / 刷新令牌"
+                        android:text="@string/admin_section_tokens"
                         android:textAppearance="?attr/textAppearanceTitleMedium" />
 
                     <LinearLayout
@@ -400,7 +402,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="安全"
+                        android:text="@string/admin_section_security"
                         android:textAppearance="?attr/textAppearanceTitleMedium" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
@@ -408,7 +410,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="要求 Bearer 令牌（requireAuth）"
+                        android:text="@string/admin_switch_require_auth"
                         android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
@@ -416,7 +418,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="仅回环免鉴权（allowLoopbackNoAuth）"
+                        android:text="@string/admin_switch_loopback"
                         android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                     <TextView
@@ -431,7 +433,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:text="公网地址与隧道"
+                        android:text="@string/admin_public_heading"
                         android:textAppearance="?attr/textAppearanceLabelLarge"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -450,6 +452,8 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
+                        app:chipSpacingHorizontal="8dp"
+                        app:chipSpacingVertical="8dp"
                         app:selectionRequired="true"
                         app:singleSelection="true" />
 
@@ -458,7 +462,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:hint="公网基址（https://host，不带路径；留空 = 只走本机）">
+                        android:hint="@string/admin_hint_public_base">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/publicBase"
@@ -473,7 +477,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:hint="tunnel token（只写；保存后不回显）"
+                        android:hint="@string/admin_hint_tunnel_token"
                         app:endIconMode="password_toggle">
 
                         <com.google.android.material.textfield.TextInputEditText
@@ -500,28 +504,28 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="保存公网设置" />
+                        android:text="@string/admin_btn_save_public" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnCopyTunnelCommand"
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="复制 Termux 命令（占位）" />
+                        android:text="@string/admin_btn_copy_cmd" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnCopyTunnelCommandFull"
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="复制完整命令（含 token）" />
+                        android:text="@string/admin_btn_copy_cmd_full" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnClearTunnelToken"
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="清除已保存的 tunnel token"
+                        android:text="@string/admin_btn_clear_token"
                         android:visibility="gone" />
 
                     <TextView
@@ -537,7 +541,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="app 不打包 cloudflared，也不启动/停止它：命令在 Termux 里手动跑。管理页只在 app 内（HTTP 上没有 /admin 路由），隧道只转发公开的 /mcp 与 OAuth 端点。"
+                        android:text="@string/admin_tunnel_hint"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -546,7 +550,7 @@
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="连通检测（GET 公网 /health）" />
+                        android:text="@string/admin_btn_probe" />
 
                     <TextView
                         android:id="@+id/tunnelProbeResult"
@@ -559,7 +563,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:text="管理员验证"
+                        android:text="@string/admin_admin_auth_heading"
                         android:textAppearance="?attr/textAppearanceLabelLarge"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -568,7 +572,7 @@
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="修改管理员密码" />
+                        android:text="@string/admin_btn_change_password" />
 
                     <TextView
                         android:id="@+id/totpStatus"
@@ -584,14 +588,14 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="启用 TOTP" />
+                        android:text="@string/admin_btn_totp_enable" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnTotpDisable"
                         style="@style/Widget.Material3.Button.TextButton"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="关闭 TOTP"
+                        android:text="@string/admin_btn_totp_disable"
                         android:visibility="gone" />
 
                     <com.google.android.material.button.MaterialButton
@@ -600,7 +604,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="撤销全部令牌" />
+                        android:text="@string/admin_btn_revoke_all" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -630,7 +634,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="审计"
+                            android:text="@string/admin_section_audit"
                             android:textAppearance="?attr/textAppearanceTitleMedium" />
 
                         <com.google.android.material.button.MaterialButton
@@ -638,7 +642,8 @@
                             style="@style/Widget.Material3.Button.TextButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="刷新" />
+                            android:layout_marginStart="8dp"
+                            android:text="@string/action_refresh" />
                     </LinearLayout>
 
                     <TextView
@@ -653,7 +658,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="操作者"
+                        android:text="@string/admin_filter_actor"
                         android:textAppearance="?attr/textAppearanceLabelLarge"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -661,6 +666,8 @@
                         android:id="@+id/auditActorGroup"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        app:chipSpacingHorizontal="8dp"
+                        app:chipSpacingVertical="8dp"
                         app:selectionRequired="true"
                         app:singleSelection="true" />
 
@@ -668,7 +675,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="动作"
+                        android:text="@string/admin_filter_action"
                         android:textAppearance="?attr/textAppearanceLabelLarge"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -676,6 +683,8 @@
                         android:id="@+id/auditActionGroup"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        app:chipSpacingHorizontal="8dp"
+                        app:chipSpacingVertical="8dp"
                         app:selectionRequired="true"
                         app:singleSelection="true" />
 
@@ -683,7 +692,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="结果"
+                        android:text="@string/admin_filter_result"
                         android:textAppearance="?attr/textAppearanceLabelLarge"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -691,6 +700,8 @@
                         android:id="@+id/auditResultGroup"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        app:chipSpacingHorizontal="8dp"
+                        app:chipSpacingVertical="8dp"
                         app:selectionRequired="true"
                         app:singleSelection="true" />
 

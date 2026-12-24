@@ -9,45 +9,65 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import id.harness.hcbridge.logic.BodyMath
+import kotlin.math.abs
 
 /**
  * 体成分专属可视化：**稀疏时间序列**的点 + 连线（5 年约 29 次称重，不是连续曲线）。
  *
- * 与其它图表的差别（见 docs/UI.md §3 指标差异化）：
- * - x 轴按真实时间比例（BodyMath.normX），不按等距下标——否则相隔半年的两次称重会挤在一起；
- * - 只标 min/max 刻度，不画网格；点半径 4.5f、选中 9f；
- * - 触摸吸附最近点（BodyMath.nearest），回调 onSelect 交给卡片标题行的 tooltip；
- * - onDraw 内不分配对象（Path/RectF/Paint 复用）。
+ * 规则（docs/UI.md §3、hallmark data-viz）：
+ * - x 轴按真实时间比例（BodyMath.normX），不按等距下标；
+ * - 网格 1dp 实线 3 条（max / mid / min），刻度 11sp 等宽数字，写的是**真实数据值**；
+ * - 线 1.8dp、点 2.8dp；选中：1dp 引导线 + 放大圆点；
+ * - 全部尺寸走 dp/sp（旧实现用裸 px，640dpi 上点细到几乎看不见）；
+ * - onDraw 内不分配 Paint/Path（文本格式化沿用原实现）。
  */
 class BodyTrendView @JvmOverloads constructor(
     ctx: Context, attrs: AttributeSet? = null, defStyle: Int = 0
 ) : View(ctx, attrs, defStyle) {
 
+    private val kit = ChartKit(ctx)
     private var points: List<BodyMath.Point> = emptyList()
     private var bounds: BodyMath.Bounds? = null
     private var selected: BodyMath.Point? = null
+    private var accent = Color.parseColor("#8FB3FF")
+    private var labelColor = Color.parseColor("#9AA4AB")
 
-    private var accent = Color.parseColor("#4CDADD")
-    private var labelColor = Color.GRAY
-
-    private val line = Paint().apply {
-        isAntiAlias = true
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.5f
+        strokeWidth = kit.dp(1.8f)
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
     }
-    private val dot = Paint().apply { isAntiAlias = true; style = Paint.Style.FILL }
-    private val ring = Paint().apply {
-        isAntiAlias = true; style = Paint.Style.STROKE; strokeWidth = 2f
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = kit.dp(1.5f)
     }
-    private val label = Paint().apply { isAntiAlias = true; textAlign = Paint.Align.LEFT }
-    private val labelRight = Paint().apply { isAntiAlias = true; textAlign = Paint.Align.RIGHT }
-    private val dash = Paint().apply {
-        isAntiAlias = true; style = Paint.Style.STROKE; strokeWidth = 1f
-        pathEffect = android.graphics.DashPathEffect(floatArrayOf(4f, 6f), 0f)
+    private val guide = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = kit.dp(1f)
     }
+    private val grid = kit.grid(labelColor, 32)
+    private val label = kit.text(labelColor, 11f, Paint.Align.RIGHT)
     private val path = Path()
 
     var onSelect: ((String?) -> Unit)? = null
+
+    private val compact: Boolean get() = height < kit.dp(110f)
+    // 刻度留白按实际文字宽度算（大字体下固定 34dp 会把左侧数字裁掉）
+    private val gutter: Float get() = maxOf(kit.dp(34f), label.measureText("000.0") + kit.dp(10f))
+    private fun plotLeft(): Float = paddingLeft + gutter
+    private fun plotRight(): Float = width - paddingRight - kit.dp(6f)
+    // 上下留 8dp：选中环半径 7.5dp 不被视图边界裁掉
+    private fun plotTop(): Float = paddingTop + kit.dp(8f)
+    private fun plotBottom(): Float = height - paddingBottom - kit.dp(8f)
+    private var downX = 0f
+    private var downT = 0L
+    private val hide = Runnable {
+        selected = null
+        onSelect?.invoke(null)
+        invalidate()
+    }
 
     fun setData(list: List<BodyMath.Point>, accentColor: Int) {
         points = list
@@ -56,34 +76,40 @@ class BodyTrendView @JvmOverloads constructor(
         line.color = accentColor
         dot.color = accentColor
         ring.color = accentColor
-        labelColor = Color.argb(160, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
-        label.color = labelColor
-        labelRight.color = labelColor
-        dash.color = Color.argb(60, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+        removeCallbacks(hide)
         selected = null
+        val latest = list.maxByOrNull { it.t }
+        contentDescription = if (latest == null) context.getString(R.string.cd_body_empty)
+        else context.getString(R.string.cd_body, list.size, latest.kg, latest.day)
         invalidate()
     }
 
-    private fun px(fx: Double): Float = (paddingLeft + fx.toFloat() * innerW).toFloat()
-    private fun py(fy: Double): Float = (paddingTop + fy.toFloat() * innerH).toFloat()
+    fun setLabelColor(c: Int) {
+        labelColor = c
+        label.color = c
+        grid.color = ChartKit.tint(c, 32)
+        guide.color = c
+        invalidate()
+    }
 
-    private val innerW: Float get() = (width - paddingLeft - paddingRight).toFloat()
-    private val innerH: Float get() = (height - paddingTop - paddingBottom).toFloat()
+    private fun px(fx: Double): Float = plotLeft() + fx.toFloat() * (plotRight() - plotLeft())
+    private fun py(fy: Double): Float = plotTop() + fy.toFloat() * (plotBottom() - plotTop())
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val b = bounds ?: return
-        if (points.isEmpty() || innerW <= 0f || innerH <= 0f) return
+        if (points.isEmpty() || plotRight() <= plotLeft() || plotBottom() <= plotTop()) return
 
-        // y 轴 min/max 刻度（labelSmall 量级，14sp 由布局决定）
-        label.textSize = 26f
-        labelRight.textSize = 26f
-        canvas.drawText("%.1f".format(b.maxKg - (b.maxKg - b.minKg) * 0.05), paddingLeft + 2f,
-            paddingTop + 26f, label)
-        canvas.drawText("%.1f".format(b.minKg + (b.maxKg - b.minKg) * 0.05), paddingLeft + 2f,
-            paddingTop + innerH - 6f, label)
+        val minKg = points.minOf { it.kg }
+        val maxKg = points.maxOf { it.kg }
+        val midKg = (minKg + maxKg) / 2.0
+        val rows = if (compact) listOf(maxKg, minKg) else listOf(maxKg, midKg, minKg)
+        for ((i, v) in rows.withIndex()) {
+            val y = py(BodyMath.normY(v, b))
+            canvas.drawLine(plotLeft(), y, plotRight(), y, grid)
+            canvas.drawText("%.1f".format(v), plotLeft() - kit.dp(6f), y + label.textSize * 0.36f, label)
+        }
 
-        // 折线
         path.reset()
         var first = true
         for (p in points) {
@@ -93,28 +119,33 @@ class BodyTrendView @JvmOverloads constructor(
         }
         canvas.drawPath(path, line)
 
-        // 点
         for (p in points) {
-            val x = px(BodyMath.normX(p.t, b))
-            val y = py(BodyMath.normY(p.kg, b))
-            canvas.drawCircle(x, y, 4.5f, dot)
+            canvas.drawCircle(px(BodyMath.normX(p.t, b)), py(BodyMath.normY(p.kg, b)), kit.dp(2.8f), dot)
         }
 
-        // 选中：竖向虚线 + 放大圆环
         selected?.let { p ->
             val x = px(BodyMath.normX(p.t, b))
             val y = py(BodyMath.normY(p.kg, b))
-            canvas.drawLine(x, paddingTop.toFloat(), x, paddingTop + innerH, dash)
-            canvas.drawCircle(x, y, 9f, ring)
+            guide.alpha = 110
+            canvas.drawLine(x, plotTop(), x, plotBottom(), guide)
+            guide.alpha = 255
+            canvas.drawCircle(x, y, kit.dp(7.5f), ring)
+            canvas.drawCircle(x, y, kit.dp(4f), dot)
         }
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val b = bounds ?: return false
-        if (points.isEmpty() || innerW <= 0f) return false
+        val pw = plotRight() - plotLeft()
+        if (points.isEmpty() || pw <= 0f) return false
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                val fx = ((e.x - paddingLeft) / innerW).toDouble()
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                    downX = e.x
+                    downT = System.currentTimeMillis()
+                }
+                removeCallbacks(hide)
+                val fx = ((e.x - plotLeft()) / pw).toDouble()
                 val hit = BodyMath.nearest(points, b, fx)
                 if (hit != selected) {
                     selected = hit
@@ -124,11 +155,9 @@ class BodyTrendView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                postDelayed({
-                    selected = null
-                    onSelect?.invoke(null)
-                    invalidate()
-                }, 1500)
+                val quick = System.currentTimeMillis() - downT < 260 && abs(e.x - downX) < 18f
+                if (quick) performClick()
+                postDelayed(hide, 1500)
                 return true
             }
         }

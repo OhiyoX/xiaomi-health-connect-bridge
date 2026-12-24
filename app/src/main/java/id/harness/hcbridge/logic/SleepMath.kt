@@ -4,7 +4,8 @@ package id.harness.hcbridge.logic
  * 睡眠时间轴（actogram）的纯计算：时长、同源去重、按天分组、纵轴映射、tooltip 文案。
  *
  * 纵轴窗口固定 **18:00 → 次日 12:00**（用 36:00 表示次日 12:00）：
- * 一天一列，同一天的多段（夜间 + 午睡）共用该列、按各自真实起止时间上下排列。
+ * 一晚一列；「一晚」以**醒来那天**的日期归属（中午 12:00 前算当天，之后算次日），
+ * 时间坐标统一到当晚 18:00 起的分钟数（< 18:00 的凌晨段 +1440），同一晚的多段并排画。
  */
 object SleepMath {
 
@@ -18,8 +19,25 @@ object SleepMath {
     /** 图表默认显示的晚数。 */
     const val DEFAULT_DAYS = 7
 
-    /** 一段睡眠：[label] 是归属日期（`MM-DD`），起止是当天分钟数（0..2879 表示跨天）。 */
+    /** 一段睡眠：[label] 是醒来日期（`MM-DD`），起止是当晚坐标（1080..2160，跨零点已补一天）。 */
     data class Seg(val label: String, val start: Double, val end: Double)
+
+    /** 归属日期：中午 12:00 前入睡算当天，之后（晚间入睡）算次日；日期跨月/跨年按日历进位。 */
+    fun nightLabel(label: String, startMinute: Double): String {
+        if (startMinute < 12 * 60) return label
+        return runCatching {
+            val p = label.split("-")
+            val d = java.time.LocalDate.of(2000, p[0].toInt(), p[1].toInt()).plusDays(1)
+            "%02d-%02d".format(d.monthValue, d.dayOfMonth)
+        }.getOrDefault(label)
+    }
+
+    /** 统一到「当晚」坐标：主流程保证 label 是醒来日期，start/end 是 18:00 起的分钟数。 */
+    private fun canonical(s: Seg): Seg {
+        val label = nightLabel(s.label, s.start)
+        return if (s.start < WIN_START) s.copy(label = label, start = s.start + DAY, end = s.end + DAY)
+        else s.copy(label = label)
+    }
 
     /** 跨零点时长（分钟）；end<=start 视为跨天。 */
     fun duration(start: Double, end: Double): Double =
@@ -50,10 +68,11 @@ object SleepMath {
      * 输出：按天（出现顺序）分组，组内按 start 升序。
      */
     fun dedupe(segs: List<Seg>, dupRatio: Double = OVERLAP_DUP_RATIO): List<Seg> {
-        val out = ArrayList<Seg>(segs.size)
-        for (day in segs.map { it.label }.distinct()) {
+        val norm = segs.map { canonical(it) }
+        val out = ArrayList<Seg>(norm.size)
+        for (day in norm.map { it.label }.distinct()) {
             val kept = ArrayList<Seg>()
-            for (s in segs.filter { it.label == day }.sortedByDescending { duration(it) }) {
+            for (s in norm.filter { it.label == day }.sortedByDescending { duration(it) }) {
                 if (kept.none { overlapRatio(it, s) > dupRatio }) kept.add(s)
             }
             kept.sortBy { it.start }
@@ -81,12 +100,17 @@ object SleepMath {
         return "%02d:%02d".format((m / 60).toInt(), (m % 60).toInt())
     }
 
-    /** 图表副标题/tooltip 文案：单段给起止，多段给段数与总时长。 */
-    fun tooltip(label: String, segs: List<Seg>): String {
+    /** 图表副标题/tooltip 文案：单段给起止，多段给段数与总时长（pattern 由界面本地化）。 */
+    fun tooltip(
+        label: String,
+        segs: List<Seg>,
+        multiPattern: String = "%1\$s %2\$d 段 · 共 %3\$s\n%4\$s",
+    ): String {
         if (segs.isEmpty()) return label
         if (segs.size == 1) return "%s %s–%s".format(label, clock(segs[0].start), clock(segs[0].end))
         val total = total(segs)
-        return "%s %d 段 · 共 %dh%02dm".format(label, segs.size, (total / 60).toInt(), (total % 60).toInt())
+        val spans = segs.joinToString(" · ") { "%s–%s".format(clock(it.start), clock(it.end)) }
+        return multiPattern.format(label, segs.size, hhmm(total), spans)
     }
 
     /** "9h16m" / "58m"（界面上"睡眠 x"的格式）。 */

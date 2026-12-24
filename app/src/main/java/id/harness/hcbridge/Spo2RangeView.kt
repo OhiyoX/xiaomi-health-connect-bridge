@@ -4,46 +4,35 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.RectF
+import android.graphics.Path
 import android.util.AttributeSet
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import id.harness.hcbridge.logic.GestureArbitration
 import id.harness.hcbridge.logic.Spo2Math
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private typealias Bucket = Spo2Math.Bucket
 
 /**
- * 血氧 24h 视图。
- *
- * 降采样用 **min–max decimation**（每桶保留最小/最大，文献里对"不能漏尖峰"的信号是首选；
- * 取均值会吃掉短时掉点，LTTB 会平滑掉极值）：
- * - 每桶画一条 min→max 的窄带（浅色）+ 均值点（实色）
- * - 相对 24h 中位基线下降 ≥3% 的桶用 `colorError` 标出（对应临床 ODI3 的"掉点"语义）
+ * 血氧 24h 视图（参考 hallmark `data-viz.md`）：
+ * - 降采样用 **min–max decimation**（每桶保留最小/最大；均值会吃掉短时掉点）；
+ * - 每个桶：2.2dp 圆点 + 桶内跨度 ≥1% 时画 2.4dp 竖条；
+ * - 90% 基线画 1dp 实线（参考线不是虚线网格），标签放在右侧留白里，不压在点阵上；
+ * - 掉点（<90%）用**菱形 + colorError**（不只靠颜色区分）；
+ * - 触摸：1dp 引导线 + 放大标记，抬手 1.5s 后自动消除。
  */
 class Spo2RangeView @JvmOverloads constructor(
     ctx: Context, attrs: AttributeSet? = null, defStyle: Int = 0
 ) : View(ctx, attrs, defStyle) {
 
-
-    private val sp = resources.displayMetrics.scaledDensity
+    private val kit = ChartKit(ctx)
     private var buckets: List<Bucket> = emptyList()
-    private var baseline = 95.0
-    private var accent = Color.parseColor("#4CDADD")
-    private var tooltipBg = Color.parseColor("#E6E9EC")
-    private var tooltipFg = Color.parseColor("#1B1F22")
+    private var accent = Color.parseColor("#8FB3FF")
+    private var labelColor = Color.parseColor("#9AA4AB")
     private var warn = Color.parseColor("#E06C5A")
-
-    private val dot = Paint().apply { isAntiAlias = true; style = Paint.Style.FILL }
-    private val band = Paint().apply { isAntiAlias = true; strokeWidth = 7f; strokeCap = Paint.Cap.ROUND }
-    private val line = Paint().apply { isAntiAlias = true; strokeWidth = 2f }
-    private val text = Paint().apply {
-        isAntiAlias = true; textSize = 14f * sp; textAlign = Paint.Align.RIGHT
-        letterSpacing = 0.01f
-    }
-    private val tip = Paint().apply { isAntiAlias = true; textSize = 14f * sp; letterSpacing = 0.01f }
-    private val bubble = Paint().apply { isAntiAlias = true }
-    private val box = RectF()
     private var sel = -1
     private val longPressRunnable = Runnable { performLongClick() }
     private var downX = 0f
@@ -53,30 +42,49 @@ class Spo2RangeView @JvmOverloads constructor(
     // 自动消除：也要把卡片上的 tooltip 文字清掉（只清自己的 sel 会留下一个"永不消失的 98%"）
     private val hide = Runnable { sel = -1; onSelect?.invoke(null); invalidate() }
 
-    /** 选中值变化回调：由卡片把文字放到副标题（比压在图上更"高"、也不挡曲线）。 */
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val band = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = kit.dp(2.4f)
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val axis = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = kit.dp(1f)
+    }
+    private val guide = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = kit.dp(1f)
+    }
+    private val text = kit.text(labelColor, 11f, Paint.Align.LEFT)
+    private val diamond = Path()
+
+    /** 选中值变化回调：由卡片把文字放到标题行，不压在曲线上。 */
     var onSelect: ((String?) -> Unit)? = null
 
-    /** 顶部预留的 tooltip 带高度（气泡固定在这里，不压曲线）。 */
-    private val lane: Float get() = 0f
-    private fun plotTop() = lane
+    private val compact: Boolean get() = height < kit.dp(110f)
+    private fun plotLeft(): Float = kit.dp(4f)
+    // 右侧留给 90% 标签：按实际文字宽度取（大字体下固定 30dp 会把标签裁掉）
+    private fun plotRight(): Float = width - maxOf(kit.dp(30f), text.measureText("90%") + kit.dp(10f))
+    private fun plotTop(): Float = kit.dp(4f)
+    private fun plotBottom(): Float = height - if (compact) kit.dp(4f) else kit.dp(14f)
 
     init {
         isClickable = true
         isFocusable = true
+        axis.color = ChartKit.tint(labelColor, 96)
+        guide.color = labelColor
     }
 
     fun setData(raw: List<Double>, accentColor: Int) {
         accent = accentColor
-        // 中位基线（临床上的 baseline SpO2 用静息/夜间中位更稳）；分桶规则见 logic/Spo2Math
-        baseline = Spo2Math.baseline(raw)
         buckets = Spo2Math.bucketize(raw)
         dot.color = accent
-        band.color = Color.argb(90, Color.red(accent), Color.green(accent), Color.blue(accent))
-        line.color = Color.argb(120, Color.red(accent), Color.green(accent), Color.blue(accent))
-        line.pathEffect = android.graphics.DashPathEffect(floatArrayOf(10f, 8f), 0f)   // 90% 基线是虚线
-        text.color = accent                                                           // 90% 标签与点阵同色
-        text.alpha = 255
+        band.color = ChartKit.tint(accent, 64)
+        removeCallbacks(hide)
         sel = -1
+        contentDescription = if (raw.isEmpty()) context.getString(R.string.cd_spo2_empty)
+        else context.getString(R.string.cd_spo2, "%.0f".format(raw.minOrNull() ?: 0.0))
         invalidate()
     }
 
@@ -85,47 +93,54 @@ class Spo2RangeView @JvmOverloads constructor(
         invalidate()
     }
 
-    /** 标签色按所在底色取可读色（全不透明）。 */
+    /** 刻度/参考线/引导线颜色（onSurfaceVariant），不跟数据同色。 */
     fun setLabelColor(c: Int) {
-        text.color = c or 0xFF000000.toInt()
-        text.alpha = 255
+        labelColor = c
+        text.color = c
+        axis.color = ChartKit.tint(c, 96)
+        guide.color = c
         invalidate()
     }
 
-    /** 只给底色，前景按亮度自动取（保证对比度）。 */
-    fun setTooltipColors(bg: Int) {
-        tooltipBg = bg
-        tooltipFg = readableOn(bg)
-        bubble.color = bg
-        tip.color = tooltipFg
-        invalidate()
+    private fun xOf(i: Int): Float {
+        val left = plotLeft()
+        val right = plotRight()
+        return if (buckets.size > 1) left + i * (right - left) / (buckets.size - 1) else (left + right) / 2f
     }
 
-    private fun xOf(i: Int): Float =
-        if (buckets.size > 1) i * width.toFloat() / (buckets.size - 1) else width / 2f
-
-    private fun yOf(v: Double, h: Float): Float {
+    private fun yOf(v: Double): Float {
         val top = plotTop()
-        val usable = h - top
-        return (h - Spo2Math.yFraction(v).toFloat() * (usable - 8f) - 4f)
+        val bottom = plotBottom()
+        return bottom - Spo2Math.yFraction(v).toFloat() * (bottom - top)
     }
 
-    /** 只把真正低于 90% 的桶标红；ODI3 的计数仍留在副标题里（避免整屏红柱）。 */
-    private fun isDip(b: Bucket) = Spo2Math.isDip(b)
+    private fun marker(canvas: Canvas, x: Float, y: Float, r: Float, dip: Boolean, color: Int) {
+        dot.color = color
+        if (dip) {
+            diamond.reset()
+            diamond.moveTo(x, y - r)
+            diamond.lineTo(x + r, y)
+            diamond.lineTo(x, y + r)
+            diamond.lineTo(x - r, y)
+            diamond.close()
+            canvas.drawPath(diamond, dot)
+        } else {
+            canvas.drawCircle(x, y, r, dot)
+        }
+    }
 
     private fun pickAt(x: Float) {
         if (buckets.isEmpty()) return
         var best = 0
         var bestD = Float.MAX_VALUE
         for (i in buckets.indices) {
-            val d = kotlin.math.abs(xOf(i) - x)
+            val d = abs(xOf(i) - x)
             if (d < bestD) { bestD = d; best = i }
         }
         if (best != sel) {
             sel = best
-            performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-            val b = buckets[best]
-            onSelect?.invoke(Spo2Math.label(b))
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            onSelect?.invoke(Spo2Math.label(buckets[best]))
             invalidate()
         }
     }
@@ -151,7 +166,7 @@ class Spo2RangeView @JvmOverloads constructor(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 parent?.requestDisallowInterceptTouchEvent(false)
                 removeCallbacks(longPressRunnable)
-                val quick = System.currentTimeMillis() - downT < 260 && kotlin.math.abs(e.x - downX) < 18f
+                val quick = System.currentTimeMillis() - downT < 260 && abs(e.x - downX) < 18f
                 if (quick) performClick()
                 postDelayed(hide, 1500)
                 return true
@@ -162,39 +177,36 @@ class Spo2RangeView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val baseY = yOf(90.0, h)
-        val labelText = "90%"
-        val tw = text.measureText(labelText)
-        val gapHalf = tw / 2f + 10f * sp / resources.displayMetrics.scaledDensity * resources.displayMetrics.density
-        val cx = w / 2f
-        canvas.drawLine(0f, baseY, (cx - gapHalf).coerceAtLeast(0f), baseY, line)
-        canvas.drawLine((cx + gapHalf).coerceAtMost(w), baseY, w, baseY, line)
-        // 与虚线同一水平线、居中放在线的缺口里
-        text.textAlign = Paint.Align.CENTER
-        canvas.drawText(labelText, cx, baseY + text.textSize * 0.36f, text)
+        val left = plotLeft()
+        val right = plotRight()
+        val top = plotTop()
+        val bottom = plotBottom()
+
+        // 90% 参考线（1dp 实线）+ 右侧留白里的标签
+        val baseY = yOf(90.0)
+        canvas.drawLine(left, baseY, right, baseY, axis)
+        text.textAlign = Paint.Align.LEFT
+        canvas.drawText("90%", right + kit.dp(6f), baseY + text.textSize * 0.36f, text)
         if (buckets.isEmpty()) return
 
         buckets.forEachIndexed { i, b ->
             val x = xOf(i)
-            val dip = isDip(b)
-            // 桶内跨度 >=1% 才画 min-max 竖条，否则就是单个点（避免"手机没条、模拟器长条"的观感差异）
+            val dip = Spo2Math.isDip(b)
             if (Spo2Math.hasBand(b)) {
-                band.color = if (dip) warn else Color.argb(64, Color.red(accent), Color.green(accent), Color.blue(accent))
-                canvas.drawLine(x, yOf(b.max, h), x, yOf(b.min, h), band)
+                band.color = if (dip) ChartKit.tint(warn, 120) else ChartKit.tint(accent, 64)
+                canvas.drawLine(x, yOf(b.max), x, yOf(b.min), band)
             }
-            dot.color = if (dip) warn else accent
-            canvas.drawCircle(x, yOf(b.mean, h), 5f, dot)
+            marker(canvas, x, yOf(b.mean), kit.dp(2.2f), dip, if (dip) warn else accent)
         }
 
         if (sel in buckets.indices) {
             val b = buckets[sel]
             val x = xOf(sel)
-            val y = yOf(b.mean, h)
-            dot.color = if (isDip(b)) warn else accent
-            canvas.drawCircle(x, y, 10f, dot)
-            canvas.drawCircle(x, y, 10f, dot)
+            val dip = Spo2Math.isDip(b)
+            guide.alpha = 110
+            canvas.drawLine(x, top, x, bottom, guide)
+            guide.alpha = 255
+            marker(canvas, x, yOf(b.mean), kit.dp(4.6f), dip, if (dip) warn else accent)
         }
     }
 }
