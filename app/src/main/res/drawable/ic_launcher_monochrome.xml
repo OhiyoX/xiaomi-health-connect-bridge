@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same geometry as the foreground, one color; the system tints it for Material You themed icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.95"
+        android:scaleY="0.95">
+        <path
+            android:pathData="M26,56.5 L35,56.5 M73,56.5 L82,56.5"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeWidth="3.2" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M25.5,52.4 a4.1,4.1 0 1,0 0,8.2 a4.1,4.1 0 1,0 0,-8.2 Z M82.5,52.4 a4.1,4.1 0 1,0 0,8.2 a4.1,4.1 0 1,0 0,-8.2 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M54,42.5 C51,34.5 38,30.5 32.5,37.5 C26,45.5 31,57.5 54,79.5 C77,57.5 82,45.5 75.5,37.5 C70,30.5 57,34.5 54,42.5 Z M43.94,58.60 L45.91,61.25 L46.48,61.77 L47.19,62.06 L47.95,62.07 L48.67,61.81 L49.25,61.30 L49.60,60.63 L50.99,56.21 L52.96,64.02 L53.34,64.79 L54.01,65.35 L54.84,65.59 L55.69,65.48 L56.43,65.03 L56.93,64.33 L59.38,58.60 L67.00,58.60 L67.80,58.44 L68.48,57.98 L68.94,57.30 L69.10,56.50 L68.94,55.70 L68.48,55.02 L67.80,54.56 L67.00,54.40 L58.00,54.40 L57.20,54.56 L56.53,55.00 L56.07,55.67 L55.51,56.97 L53.24,47.98 L52.91,47.28 L52.36,46.75 L51.64,46.45 L50.87,46.43 L50.14,46.69 L49.56,47.19 L49.20,47.87 L46.83,55.44 L46.69,55.25 L45.94,54.62 L45.00,54.40 L41.00,54.40 L40.20,54.56 L39.52,55.02 L39.06,55.70 L38.90,56.50 L39.06,57.30 L39.52,57.98 L40.20,58.44 L41.00,58.60 Z" />
+    </group>
+</vector>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launcher icon field: M3 light primary. Not a night-qualified color: the launcher icon is static. -->
+    <color name="ic_launcher_background">#00696D</color>
+</resources>
