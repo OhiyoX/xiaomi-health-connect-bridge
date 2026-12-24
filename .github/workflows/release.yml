@@ -68,7 +68,7 @@ jobs:
             exit 1
           fi
           "$APKSIGNER" verify --verbose --print-certs "$APK" | tee apksigner.txt
-          CERT_SHA=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' apksigner.txt | head -n 1)
+          CERT_SHA=$(sed -n 's/^.*certificate SHA-256 digest: //p' apksigner.txt | head -n 1)
           if [ -z "$CERT_SHA" ]; then
             echo "Could not read signing certificate SHA-256" >&2
             exit 1
