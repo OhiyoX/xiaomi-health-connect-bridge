@@ -154,13 +154,13 @@ class McpAdminTest {
             onView(withId(R.id.pendingBox)).check(matches(hasDescendant(withText(containsString("127.0.0.1")))))
             onView(withId(R.id.pendingBox)).check(matches(hasDescendant(withText(containsString("health.read")))))
 
-            onView(withText("允许")).perform(click())
+            onView(withText(ctx.getString(R.string.action_allow))).perform(click())
             assertEquals(McpStatus.APPROVED, store.pending("hcb_rq_1")!!.status)
 
             // 再来一条：刷新后拒绝
             store.putPending(pending("hcb_rq_2", "hcb_ci_1"))
             onView(withId(R.id.btnPendingRefresh)).perform(click())
-            onView(withText("拒绝")).perform(click())
+            onView(withText(ctx.getString(R.string.action_deny))).perform(click())
             assertEquals(McpStatus.DENIED, store.pending("hcb_rq_2")!!.status)
         } finally {
             scenario.close()
@@ -172,8 +172,9 @@ class McpAdminTest {
         store.putClient(client("hcb_ci_2", "Bridge Client", status = McpStatus.CLIENT_PENDING))
         val scenario = launchAndUnlock()
         try {
-            onView(withId(R.id.clientBox)).check(matches(hasDescendant(withText(containsString("待批准")))))
-            onView(withText("批准")).perform(click())
+            val pendingTag = ctx.getString(R.string.admin_client_title_pending, "x").replace("x", "").trim()
+            onView(withId(R.id.clientBox)).check(matches(hasDescendant(withText(containsString(pendingTag)))))
+            onView(withText(ctx.getString(R.string.admin_btn_approve))).perform(click())
             assertEquals(McpStatus.CLIENT_ACTIVE, store.client("hcb_ci_2")!!.status)
         } finally {
             scenario.close()
@@ -192,7 +193,7 @@ class McpAdminTest {
             val key = store.keys().single()
             assertEquals("termux", key.label)
             assertEquals(64, key.hash.length)                        // 只存 SHA-256 hex
-            onView(withText("好")).perform(click())
+            onView(withText(ctx.getString(R.string.admin_ok))).perform(click())
             // 关掉对话框后页面上再也找不到明文
             onView(withText(containsString("hcb_st_"))).check(doesNotExist())
 
