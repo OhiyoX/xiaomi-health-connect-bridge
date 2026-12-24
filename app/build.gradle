@@ -7,10 +7,29 @@ plugins {
 // （不存现成的字符串：Gradle 守护进程的默认时区可能是 UTC，写出来的就是 08:55→00:55。）
 def buildEpochMs = System.currentTimeMillis()
 def buildZone = java.util.TimeZone.getDefault().getID()
+def releaseStoreFile = System.getenv("HCB_RELEASE_STORE_FILE")
+def releaseKeyAlias = System.getenv("HCB_RELEASE_KEY_ALIAS") ?: "hcb-release"
 
 android {
     namespace 'id.harness.hcbridge'
     compileSdk 36
+
+    signingConfigs {
+        release {
+            if (releaseStoreFile) {
+                storeFile file(releaseStoreFile)
+                storePassword System.getenv("HCB_RELEASE_STORE_PASSWORD")
+                keyAlias releaseKeyAlias
+                keyPassword System.getenv("HCB_RELEASE_KEY_PASSWORD") ?: System.getenv("HCB_RELEASE_STORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+        }
+    }
 
     defaultConfig {
         applicationId "id.harness.hcbridge"

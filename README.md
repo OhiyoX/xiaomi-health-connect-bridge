@@ -81,6 +81,12 @@ Xiaomi wearable / scale → Mi Fitness → Xiaomi cloud
 
 ### Android app
 
+#### Prebuilt APK
+
+Signed APKs are attached to [GitHub Releases](https://github.com/OhiyoX/xiaomi-health-connect-bridge/releases). Each release includes `SHA256SUMS` and the signing certificate's SHA-256 fingerprint; it is built from the public tag by the `Release APK` GitHub Actions workflow. Requires Android 9 or newer.
+
+#### Build from source
+
 Build and install the Android app (JDK 17 and Android SDK platform 36):
 
 ```bash
