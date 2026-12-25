@@ -2,12 +2,15 @@ package id.harness.hcbridge
 
 import android.content.Intent
 import android.os.Bundle
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
@@ -17,7 +20,10 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
 import id.harness.hcbridge.auth.McpConfig
+import id.harness.hcbridge.logic.BackupCryptoException
+import id.harness.hcbridge.logic.BackupFormatException
 import id.harness.hcbridge.logic.BodyMath
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +41,53 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    /** 备份口令只在文件选择器打开期间暂存；用完立刻清零。 */
+    private var pendingExportPassword: CharArray? = null
+    private var pendingImportPassword: CharArray? = null
+
+    private val exportBackupLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument(Backup.MIME)) { uri ->
+        val pw = pendingExportPassword
+        pendingExportPassword = null
+        if (uri == null || pw == null) return@registerForActivityResult
+        val localeTag = AppCompatDelegate.getApplicationLocales().toLanguageTags()
+        scope.launch {
+            val result = runCatching { withContext(Dispatchers.IO) { Backup.exportTo(this@MainActivity, uri, pw, localeTag) } }
+            pw.fill('\u0000')
+            result.onSuccess {
+                AppLog.log(this@MainActivity, "backup", "导出成功")
+                toast(getString(R.string.backup_export_ok))
+            }.onFailure { t ->
+                AppLog.log(this@MainActivity, "backup", "导出失败：${t.javaClass.simpleName}")
+                toast(getString(R.string.backup_export_failed, backupError(t)))
+            }
+        }
+    }
+
+    private val importBackupLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val pw = pendingImportPassword
+        pendingImportPassword = null
+        if (uri == null || pw == null) return@registerForActivityResult
+        scope.launch {
+            val result = runCatching { withContext(Dispatchers.IO) { Backup.importFrom(this@MainActivity, uri, pw) } }
+            pw.fill('\u0000')
+            result.onSuccess { localeTag ->
+                AppLog.log(this@MainActivity, "backup", "导入成功")
+                if (localeTag != null) {
+                    val cur = AppCompatDelegate.getApplicationLocales().toLanguageTags()
+                    if (localeTag != cur) {
+                        if (localeTag.isBlank()) AppCompatDelegate.setApplicationLocales(LocaleListCompat.getEmptyLocaleList())
+                        else AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(localeTag))
+                    }
+                }
+                toast(getString(R.string.backup_import_ok))
+                recreate()
+            }.onFailure { t ->
+                AppLog.log(this@MainActivity, "backup", "导入失败：${t.javaClass.simpleName}")
+                toast(getString(R.string.backup_import_failed, backupError(t)))
+            }
+        }
+    }
 
     /** 迁移提示的视图引用（`bindSettings` 之后才有效；`onResume` 用它刷新）。 */
     private var mcpAuthNotice: TextView? = null
@@ -213,6 +266,7 @@ class MainActivity : AppCompatActivity() {
         if (upStale.isNotEmpty()) {
             issues++
             need(getString(R.string.needs_upstream_stale, upstreamLabels(upStale)), getString(R.string.need_action_wake)) {
+                UpstreamKick.openMiFitness(this)
                 SyncWorker.runKick(this)
                 toast(getString(R.string.toast_upstream_kicked))
             }
@@ -472,6 +526,8 @@ class MainActivity : AppCompatActivity() {
         remoteState = settings.findViewById(R.id.remoteState)
 
         settings.findViewById<TextInputEditText>(R.id.urlInput).setText(Prefs.remoteUrl(this))
+        settings.findViewById<MaterialButton>(R.id.btnBackupExport).setOnClickListener { promptBackupPassword(export = true) }
+        settings.findViewById<MaterialButton>(R.id.btnBackupImport).setOnClickListener { promptBackupPassword(export = false) }
         settings.findViewById<MaterialButton>(R.id.btnHeroSync).setOnClickListener {
             SyncWorker.runNow(this)
             toast(getString(R.string.toast_sync_started))
@@ -737,6 +793,73 @@ class MainActivity : AppCompatActivity() {
 
     private fun ts(epoch: Long) =
         if (epoch <= 0) "—" else SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(epoch * 1000))
+
+    override fun onDestroy() {
+        pendingExportPassword?.fill('\u0000')
+        pendingImportPassword?.fill('\u0000')
+        pendingExportPassword = null
+        pendingImportPassword = null
+        super.onDestroy()
+    }
+
+    private fun backupError(t: Throwable): String = when (t) {
+        is BackupFormatException -> getString(R.string.backup_err_format)
+        is BackupCryptoException -> getString(R.string.backup_err_decrypt)
+        else -> t.message?.take(120) ?: t.javaClass.simpleName
+    }
+
+    /** 导出/导入前输入备份口令（导出要输两次，至少 8 位）。 */
+    private fun promptBackupPassword(export: Boolean) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), 0)
+        }
+        fun field(hintRes: Int): TextInputLayout {
+            val wrap = TextInputLayout(this)
+            wrap.hint = getString(hintRes)
+            wrap.addView(TextInputEditText(wrap.context).apply {
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                isSingleLine = true
+            })
+            return wrap
+        }
+        val lp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) }
+        val p1 = field(if (export) R.string.hint_backup_password else R.string.hint_backup_passphrase)
+        box.addView(p1, lp)
+        val p2 = if (export) field(R.string.hint_backup_password_confirm).also { box.addView(it, lp) } else null
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (export) R.string.backup_dialog_export_title else R.string.backup_dialog_import_title)
+            .setMessage(if (export) R.string.backup_dialog_export_msg else R.string.backup_dialog_import_msg)
+            .setView(box)
+            .setPositiveButton(if (export) R.string.action_export_backup else R.string.action_import_backup, null)
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val pw = p1.editText?.text?.toString().orEmpty()
+                if (export) {
+                    if (pw.length < 8) return@setOnClickListener toast(getString(R.string.backup_err_short))
+                    if (pw != p2?.editText?.text?.toString().orEmpty()) {
+                        return@setOnClickListener toast(getString(R.string.backup_err_mismatch))
+                    }
+                } else if (pw.isEmpty()) {
+                    return@setOnClickListener toast(getString(R.string.backup_err_password_required))
+                }
+                val chars = pw.toCharArray()
+                dialog.dismiss()
+                if (export) {
+                    pendingExportPassword = chars
+                    exportBackupLauncher.launch(Backup.suggestedName())
+                } else {
+                    pendingImportPassword = chars
+                    importBackupLauncher.launch(arrayOf("*/*"))
+                }
+            }
+        }
+        dialog.show()
+    }
 
     /** 应用内语言切换（Android 标准 per-app language，AppCompatDelegate）。 */
     private fun bindLanguageGroup() {

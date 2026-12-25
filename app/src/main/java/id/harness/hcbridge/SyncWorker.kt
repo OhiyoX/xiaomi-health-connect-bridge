@@ -876,10 +876,11 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             notifyUpstream(finalVerdict.stale, probe, kickSummary)
         }
 
-        return if (kickSummary.isNotEmpty()) {
-            "upstream=${finalVerdict.stale.joinToString("/")}(已催;${kickSummary})"
-        } else {
-            "upstream=fresh"
+        return when {
+            finalVerdict.stale.isEmpty() -> "upstream=fresh"
+            kickSummary.isNotEmpty() ->
+                "upstream=${finalVerdict.stale.joinToString("/")}(已催;${kickSummary})"
+            else -> "upstream=${finalVerdict.stale.joinToString("/")}(等它上传)"
         }
     }
 

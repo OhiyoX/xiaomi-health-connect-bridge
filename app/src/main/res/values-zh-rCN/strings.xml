@@ -101,7 +101,7 @@
     <string name="toast_sync_queued">已排队同步</string>
     <string name="toast_dump_queued">已排队读取</string>
     <string name="toast_sync_started">已开始同步</string>
-    <string name="toast_upstream_kicked">已在后台唤醒小米运动健康，稍后自动补拉</string>
+    <string name="toast_upstream_kicked">已打开小米运动健康，稍后自动补拉。</string>
     <string name="needs_hc_unavailable">Health Connect 不可用</string>
     <string name="need_action_restore">恢复</string>
     <string name="need_action_login">登录</string>
@@ -291,4 +291,25 @@
     <string name="helper_token_local_only">只存在本机，不上传</string>
     <string name="hint_bearer_token">Bearer 令牌</string>
     <string name="cd_stage_bar">睡眠分期构成条</string>
+    <string name="section_backup">备份与恢复</string>
+    <string name="backup_title">全量备份</string>
+    <string name="backup_hint">把数据库、设置与凭据导出为口令加密文件；卸载重装后可导入恢复。</string>
+    <string name="action_export_backup">导出备份</string>
+    <string name="action_import_backup">导入备份</string>
+    <string name="backup_dialog_export_title">设置备份口令</string>
+    <string name="backup_dialog_import_title">输入备份口令</string>
+    <string name="backup_dialog_export_msg">口令用于加密备份文件，无法找回；忘了就解不开导出文件。至少 8 位。</string>
+    <string name="backup_dialog_import_msg">导入会覆盖当前数据库、设置与凭据。请输入备份口令继续。</string>
+    <string name="hint_backup_password">口令（至少 8 位）</string>
+    <string name="hint_backup_password_confirm">再输一次</string>
+    <string name="backup_err_short">口令至少 8 位</string>
+    <string name="backup_err_mismatch">两次输入不一致</string>
+    <string name="backup_err_password_required">请输入口令</string>
+    <string name="backup_export_ok">已导出备份</string>
+    <string name="backup_export_failed">导出失败：%1$s</string>
+    <string name="backup_import_ok">已导入备份，正在刷新</string>
+    <string name="backup_import_failed">导入失败：%1$s</string>
+    <string name="backup_err_format">不是有效的 HC Bridge 备份文件</string>
+    <string name="backup_err_decrypt">口令错误或文件损坏</string>
+    <string name="hint_backup_passphrase">备份口令</string>
 </resources>

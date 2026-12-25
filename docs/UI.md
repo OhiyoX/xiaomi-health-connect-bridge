@@ -189,3 +189,11 @@ min–max / LTTB 降采样对比、ODI3/T90 临床口径。
   界面层传本地化标签/模板（例：`BodyMath.summaryLine(..., fatLabel)`、`SleepMath.tooltip(..., multiPattern)`、
   `Ui.kt` 的 `stageName` / `hcPermissionsDescribe` / `syncDiagnosis`）。
 - 不在本次范围：内嵌的管理页 WebView（`assets/admin/` 共享 SPA）仍为中文；协议 JSON、审计码与内部日志不翻译。
+
+## 14. 备份与恢复（2026-12-25）
+
+- 设置页「备份与恢复」提供「导出备份 / 导入备份」两个按钮，文件由系统文件选择器（SAF）保存/选择，默认名 `hc-bridge-backup-yyyyMMdd-HHmm.hcbak`。
+- 备份内容：`hc_bridge` SharedPreferences（类型保真）、`secure_prefs` 中的 `remoteToken` / `totpSecret` / `tunnelToken`（导出时解密，导入时用新安装的 Keystore 重新加密）、`mcp.db` 的全部 7 张表（`oauth_clients`、`oauth_pending`、`oauth_codes`、`oauth_tokens`、`static_keys`、`audit_log`、`settings`）、应用内语言标签。
+- 加密：`logic/BackupCrypto.kt` 用 PBKDF2-HMAC-SHA256（随机盐、迭代次数写进信封）派生 AES-256 密钥，AES-GCM 加密 payload；信封为 JSON，不含明文；口令至少 8 位，忘记口令无法恢复。导出/导入口令只在内存暂存，用后清零。
+- 导入顺序：读取上限 15MB → 解密 → 校验 payload 版本、prefs/secure 类型、7 张表的表名/列名/行宽 → 在单个事务里清空并重插数据库（`PRAGMA quick_check` 通过才提交）→ 提交 prefs → 写回 Secure → 重排同步任务并启动/停止 `McpService` → 恢复应用语言。校验失败或数据库事务失败时不替换现有数据。
+- 手动补拉现在会真正打开小米运动健康前台（`UpstreamKick.openMiFitness`）并排队 `kickNow`；此前只有静默 bind/broadcast，日志显示 `bind=ok` 但小米云端常没有新数据（2026-12-25 实测打开应用后心率/步数同步恢复）。上游仍过期时日志改为写 `upstream=<键>(等它上传)`，不再误记 `upstream=fresh`。

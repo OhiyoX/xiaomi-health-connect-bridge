@@ -101,7 +101,7 @@
     <string name="toast_sync_queued">Sync queued</string>
     <string name="toast_dump_queued">Data read queued</string>
     <string name="toast_sync_started">Sync started</string>
-    <string name="toast_upstream_kicked">Waking Mi Fitness in the background. It will sync shortly.</string>
+    <string name="toast_upstream_kicked">Opened Mi Fitness; it will sync shortly.</string>
     <string name="needs_hc_unavailable">Health Connect is unavailable</string>
     <string name="need_action_restore">Restore</string>
     <string name="need_action_login">Sign in</string>
@@ -291,4 +291,25 @@
     <string name="helper_token_local_only">Stored on this device only; never uploaded</string>
     <string name="hint_bearer_token">Bearer token</string>
     <string name="cd_stage_bar">Sleep stage composition bar</string>
+    <string name="section_backup">Backup &amp; restore</string>
+    <string name="backup_title">Full backup</string>
+    <string name="backup_hint">Export database, settings and credentials as a passphrase-encrypted file; import it after uninstalling and reinstalling.</string>
+    <string name="action_export_backup">Export backup</string>
+    <string name="action_import_backup">Import backup</string>
+    <string name="backup_dialog_export_title">Set backup passphrase</string>
+    <string name="backup_dialog_import_title">Enter backup passphrase</string>
+    <string name="backup_dialog_export_msg">The passphrase encrypts the backup file. It cannot be recovered: without it the export is unusable. At least 8 characters.</string>
+    <string name="backup_dialog_import_msg">Import replaces the current database, settings and credentials. Enter the backup passphrase to continue.</string>
+    <string name="hint_backup_password">Passphrase (8+ characters)</string>
+    <string name="hint_backup_password_confirm">Enter it again</string>
+    <string name="backup_err_short">Passphrase must be at least 8 characters</string>
+    <string name="backup_err_mismatch">Passphrases do not match</string>
+    <string name="backup_err_password_required">Enter the passphrase</string>
+    <string name="backup_export_ok">Backup exported</string>
+    <string name="backup_export_failed">Export failed: %1$s</string>
+    <string name="backup_import_ok">Backup imported, refreshing</string>
+    <string name="backup_import_failed">Import failed: %1$s</string>
+    <string name="backup_err_format">Not a valid HC Bridge backup file</string>
+    <string name="backup_err_decrypt">Wrong passphrase or damaged file</string>
+    <string name="hint_backup_passphrase">Backup passphrase</string>
 </resources>
