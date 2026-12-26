@@ -18,7 +18,7 @@ import androidx.annotation.VisibleForTesting
  */
 object AdminThrottle {
 
-    private val limiter = AdminGate.AttemptLimiter()
+    private var limiter = AdminGate.AttemptLimiter()
     private val session = AdminGate.Session()
     private val totpGuard = Totp.ReplayGuard()
 
@@ -54,7 +54,9 @@ object AdminThrottle {
     @Synchronized
     fun resetForTest() {
         session.lock()
-        limiter.success()
+        // success() deliberately preserves an active lockout in production.
+        // Test isolation must reset the entire limiter, including lockedUntil.
+        limiter = AdminGate.AttemptLimiter()
         totpGuard.clear()
     }
 }

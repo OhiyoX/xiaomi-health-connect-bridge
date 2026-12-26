@@ -14,6 +14,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
+import androidx.lifecycle.ViewModelProvider
 import com.google.android.material.navigation.NavigationBarView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
@@ -42,51 +43,18 @@ class MainActivity : AppCompatActivity() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    /** 备份口令只在文件选择器打开期间暂存；用完立刻清零。 */
-    private var pendingExportPassword: CharArray? = null
-    private var pendingImportPassword: CharArray? = null
+    /** In-memory state survives configuration changes while the system file picker is open. */
+    private val backupPasswords get() = ViewModelProvider(this)[BackupPasswords::class.java]
 
     private val exportBackupLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument(Backup.MIME)) { uri ->
-        val pw = pendingExportPassword
-        pendingExportPassword = null
-        if (uri == null || pw == null) return@registerForActivityResult
-        val localeTag = AppCompatDelegate.getApplicationLocales().toLanguageTags()
-        scope.launch {
-            val result = runCatching { withContext(Dispatchers.IO) { Backup.exportTo(this@MainActivity, uri, pw, localeTag) } }
-            pw.fill('\u0000')
-            result.onSuccess {
-                AppLog.log(this@MainActivity, "backup", "导出成功")
-                toast(getString(R.string.backup_export_ok))
-            }.onFailure { t ->
-                AppLog.log(this@MainActivity, "backup", "导出失败：${t.javaClass.simpleName}")
-                toast(getString(R.string.backup_export_failed, backupError(t)))
-            }
-        }
+        if (uri == null) backupPasswords.cancel(true)
+        else backupPasswords.start(applicationContext, true, uri,
+            AppCompatDelegate.getApplicationLocales().toLanguageTags())
     }
 
     private val importBackupLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val pw = pendingImportPassword
-        pendingImportPassword = null
-        if (uri == null || pw == null) return@registerForActivityResult
-        scope.launch {
-            val result = runCatching { withContext(Dispatchers.IO) { Backup.importFrom(this@MainActivity, uri, pw) } }
-            pw.fill('\u0000')
-            result.onSuccess { localeTag ->
-                AppLog.log(this@MainActivity, "backup", "导入成功")
-                if (localeTag != null) {
-                    val cur = AppCompatDelegate.getApplicationLocales().toLanguageTags()
-                    if (localeTag != cur) {
-                        if (localeTag.isBlank()) AppCompatDelegate.setApplicationLocales(LocaleListCompat.getEmptyLocaleList())
-                        else AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(localeTag))
-                    }
-                }
-                toast(getString(R.string.backup_import_ok))
-                recreate()
-            }.onFailure { t ->
-                AppLog.log(this@MainActivity, "backup", "导入失败：${t.javaClass.simpleName}")
-                toast(getString(R.string.backup_import_failed, backupError(t)))
-            }
-        }
+        if (uri == null) backupPasswords.cancel(false)
+        else backupPasswords.start(applicationContext, false, uri)
     }
 
     /** 迁移提示的视图引用（`bindSettings` 之后才有效；`onResume` 用它刷新）。 */
@@ -140,6 +108,7 @@ class MainActivity : AppCompatActivity() {
         bindOverview()
         bindData()
         bindSettings()
+        observeBackup()
 
         topBar.inflateMenu(R.menu.top_actions)
         topBar.setOnMenuItemClickListener { item ->
@@ -151,11 +120,15 @@ class MainActivity : AppCompatActivity() {
             } else false
         }
 
+        val initialTab = b?.getInt("selectedTab", R.id.nav_overview)
+            ?.takeIf { it in setOf(R.id.nav_overview, R.id.nav_data, R.id.nav_settings) }
+            ?: R.id.nav_overview
+        nav.selectedItemId = initialTab
         nav.setOnItemSelectedListener { item ->
             show(item.itemId)
             true
         }
-        show(R.id.nav_overview)
+        show(initialTab)
 
         if (Prefs.mcpEnabled(this)) {
             runCatching { startForegroundService(Intent(this, McpService::class.java)) }
@@ -794,18 +767,44 @@ class MainActivity : AppCompatActivity() {
     private fun ts(epoch: Long) =
         if (epoch <= 0) "—" else SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(epoch * 1000))
 
-    override fun onDestroy() {
-        pendingExportPassword?.fill('\u0000')
-        pendingImportPassword?.fill('\u0000')
-        pendingExportPassword = null
-        pendingImportPassword = null
-        super.onDestroy()
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("selectedTab", current)
+        super.onSaveInstanceState(outState)
     }
 
     private fun backupError(t: Throwable): String = when (t) {
         is BackupFormatException -> getString(R.string.backup_err_format)
         is BackupCryptoException -> getString(R.string.backup_err_decrypt)
         else -> t.message?.take(120) ?: t.javaClass.simpleName
+    }
+
+    private fun observeBackup() {
+        backupPasswords.busy.observe(this) { busy ->
+            settings.findViewById<View>(R.id.btnBackupExport).isEnabled = !busy
+            settings.findViewById<View>(R.id.btnBackupImport).isEnabled = !busy
+        }
+        backupPasswords.result.observe(this) {
+            val result = backupPasswords.consumeResult() ?: return@observe
+            if (result.expired) {
+                toast(getString(R.string.backup_err_session_expired))
+            } else if (result.error != null) {
+                AppLog.log(this, "backup", "${if (result.exporting) "导出" else "导入"}失败：${result.error.javaClass.simpleName}")
+                toast(getString(if (result.exporting) R.string.backup_export_failed else R.string.backup_import_failed,
+                    backupError(result.error)))
+            } else if (result.exporting) {
+                AppLog.log(this, "backup", "导出成功")
+                toast(getString(R.string.backup_export_ok))
+            } else {
+                AppLog.log(this, "backup", "导入成功")
+                result.locale?.let { locale ->
+                    if (locale != AppCompatDelegate.getApplicationLocales().toLanguageTags()) {
+                        AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(locale))
+                    }
+                }
+                toast(getString(R.string.backup_import_ok))
+                recreate()
+            }
+        }
     }
 
     /** 导出/导入前输入备份口令（导出要输两次，至少 8 位）。 */
@@ -850,10 +849,10 @@ class MainActivity : AppCompatActivity() {
                 val chars = pw.toCharArray()
                 dialog.dismiss()
                 if (export) {
-                    pendingExportPassword = chars
+                    if (!backupPasswords.put(true, chars)) return@setOnClickListener
                     exportBackupLauncher.launch(Backup.suggestedName())
                 } else {
-                    pendingImportPassword = chars
+                    if (!backupPasswords.put(false, chars)) return@setOnClickListener
                     importBackupLauncher.launch(arrayOf("*/*"))
                 }
             }

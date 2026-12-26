@@ -9,7 +9,7 @@
     <string name="notify_fail_title">HC heart rate sync failed %1$d times in a row</string>
     <string name="notify_kick_no_record">no record</string>
     <string name="notify_list_sep">", "</string>
-    <string name="notify_no_account_body">Run hc-bridge-bootstrap in Termux first to import the Xiaomi account credentials</string>
+    <string name="notify_no_account_body">Xiaomi sign-in is missing or unreadable. Tap to sign in again with a QR code or the login web page and resume cloud sync.</string>
     <string name="notify_no_account_title">HC Bridge: account not configured</string>
     <string name="notify_note_hr_count">heart rate %1$d/%2$d</string>
     <string name="notify_note_hr_failed">heart rate failed: %1$s</string>

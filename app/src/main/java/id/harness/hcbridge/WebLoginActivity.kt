@@ -97,7 +97,10 @@ class WebLoginActivity : Activity() {
             Prefs.saveCreds(this, userId, passToken)
         } catch (_: Exception) {
             CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+            done = false
             status.text = getString(R.string.screen_login_failed, "Android Keystore")
+            poll.postDelayed(checkCookies, 1000)
             return
         }
         Prefs.setFails(this, 0)

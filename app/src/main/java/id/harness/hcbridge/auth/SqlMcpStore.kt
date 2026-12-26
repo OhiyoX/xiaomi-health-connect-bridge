@@ -38,8 +38,8 @@ class SqlMcpStore(private val helper: McpDb) : McpStore {
         }
     }
 
-    private fun one(d: SQLiteDatabase, sql: String, args: Array<String>): Cursor? =
-        d.rawQuery(sql, args).use { if (it.moveToFirst()) it else null }
+    private fun <T> one(d: SQLiteDatabase, sql: String, args: Array<String>, read: (Cursor) -> T): T? =
+        d.rawQuery(sql, args).use { if (it.moveToFirst()) read(it) else null }
 
     private fun longOrNull(c: Cursor, name: String): Long? {
         val i = c.getColumnIndexOrThrow(name)
@@ -308,8 +308,8 @@ class SqlMcpStore(private val helper: McpDb) : McpStore {
     }
 
     override fun takeCode(codeHash: String, now: Long): CodeRow? = tx { d ->
-        val row = one(d, "SELECT * FROM oauth_codes WHERE code_hash = ?", arrayOf(codeHash))
-            ?.use { readCode(it) } ?: return@tx null
+        val row = one(d, "SELECT * FROM oauth_codes WHERE code_hash = ?", arrayOf(codeHash), ::readCode)
+            ?: return@tx null
         val v = ContentValues().apply { put("consumed_at", now) }
         val n = d.update(
             "oauth_codes",
@@ -357,8 +357,8 @@ class SqlMcpStore(private val helper: McpDb) : McpStore {
     }
 
     override fun consumeRefresh(hash: String, now: Long, replacedByHash: String?): TokenRow? = tx { d ->
-        val row = one(d, "SELECT * FROM oauth_tokens WHERE token_hash = ?", arrayOf(hash))
-            ?.use { readToken(it) } ?: return@tx null
+        val row = one(d, "SELECT * FROM oauth_tokens WHERE token_hash = ?", arrayOf(hash), ::readToken)
+            ?: return@tx null
         if (row.kind != McpStatus.KIND_REFRESH) return@tx null
         val v = ContentValues().apply {
             put("revoked_at", now)

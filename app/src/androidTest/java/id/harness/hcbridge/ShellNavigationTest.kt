@@ -3,6 +3,7 @@ package id.harness.hcbridge
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.scrollTo
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.withId
@@ -23,7 +24,7 @@ class ShellNavigationTest {
             onView(withId(R.id.cardsBox)).check(matches(isDisplayed()))
 
             onView(withId(R.id.nav_settings)).perform(click())
-            onView(withId(R.id.urlInput)).check(matches(isDisplayed()))
+            onView(withId(R.id.urlInput)).perform(scrollTo()).check(matches(isDisplayed()))
 
             onView(withId(R.id.nav_overview)).perform(click())
             onView(withId(R.id.statusChip)).check(matches(isDisplayed()))

@@ -27,7 +27,9 @@ android {
 
     buildTypes {
         release {
-            signingConfig signingConfigs.release
+            // Local gates can build an unsigned APK without the protected release key.
+            // The release workflow supplies the key and verifies the signature.
+            if (releaseStoreFile) signingConfig signingConfigs.release
         }
     }
 
@@ -35,8 +37,8 @@ android {
         applicationId "id.harness.hcbridge"
         minSdk 28
         targetSdk 34
-        versionCode 22
-        versionName "0.9.3"
+        versionCode 23
+        versionName "0.9.4"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField "long", "BUILD_EPOCH_MS", "${buildEpochMs}L"
         buildConfigField "String", "BUILD_ZONE", "\"$buildZone\""
@@ -96,4 +98,6 @@ dependencies {
     androidTestImplementation 'androidx.test:runner:1.6.1'
     androidTestImplementation 'androidx.test:core:1.6.1'
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.6.1'
+    // WorkManager futures are exposed in the recovery instrumentation tests.
+    androidTestImplementation 'com.google.guava:guava:31.1-android'
 }

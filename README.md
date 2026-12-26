@@ -101,6 +101,12 @@ Configure your Xiaomi cloud connection, grant the required Health Connect permis
 http://127.0.0.1:8765/mcp
 ```
 
+#### Xiaomi sign-in storage and backups
+
+From v0.9.4, Xiaomi sign-in credentials are encrypted with an Android Keystore key. Existing credentials migrate when first read, after an encryption/decryption check. If the key or encrypted data becomes unreadable, cloud sync stops and the notification opens sign-in; credentials are never saved as plaintext as a fallback.
+
+Passphrase-protected app backups retain settings, the database and MCP credentials, but exclude Xiaomi sign-in credentials. Import also ignores Xiaomi credentials in older backups and clears the current Xiaomi sign-in. **Sign in to Xiaomi again after restoring.** There is no separate sign-out button; Android's Clear storage or uninstall removes local sign-in data and all other app state. Downgrading to a version before v0.9.4 does not restore the old plaintext credentials; sign in again if you downgrade. See [operations](OPERATIONS.md) for recovery boundaries.
+
 ### Optional Docker deployment
 
 ```bash
@@ -121,6 +127,8 @@ The built-in Android MCP endpoint listens on the phone's loopback interface. The
 This is an independent, unofficial project, not affiliated with Xiaomi or Google. See [NOTICE.md](NOTICE.md) for compatibility information. Health data is sensitive: configure client permissions and server access appropriately.
 
 ## For developers
+
+Run `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease` for local checks (the release APK is unsigned without a release key). Run `./gradlew :app:connectedDebugAndroidTest` only on a disposable emulator: recovery tests deliberately replace synthetic application state. Public PRs and main pushes also run these checks and the complete Android 15 instrumentation suite in [GitHub Actions](.github/workflows/ci.yml), without release signing secrets. See [testing and coverage boundaries](docs/TESTING.md).
 
 - Android: Kotlin app, Health Connect integration, background sync, local MCP service and authorization UI.
 - Server: optional Docker-based collection, storage and authenticated MCP access.
@@ -183,6 +191,8 @@ Xiaomi Health Connect Bridge 将小米健康记录同步到 Android Health Conne
 架构图和安装命令见上方 [How it works](#how-it-works) 与 [Get started](#get-started)。
 
 ### 使用边界
+
+从 v0.9.4 起，小米登录凭据由 Android Keystore 密钥加密；旧凭据在首次读取时验证加密往返后迁移。密钥或密文无法读取时停止云端同步，通知可打开重新登录，不降级明文。口令加密备份保留设置、数据库和 MCP 凭据，但不包含小米登录凭据；导入也会忽略旧备份中的小米凭据并清除当前小米登录态，**恢复后必须重新登录小米账号**。目前没有单独的退出登录按钮；Android「清除存储」或卸载会删除登录态及其他应用私有数据。退回 v0.9.4 之前的版本不会恢复旧明文凭据，需要重新登录。
 
 数据覆盖范围取决于小米设备、云端记录和 Health Connect 的支持情况。本机 MCP 不需要独立服务器，但从小米云端更新数据仍可能需要联网。项目为非官方开源实现，与小米、Google 无关联。
 

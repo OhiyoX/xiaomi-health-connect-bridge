@@ -6,11 +6,14 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.replaceText
+import androidx.test.espresso.action.ViewActions.scrollTo
+import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
 import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.Visibility
 import androidx.test.espresso.matcher.ViewMatchers.hasDescendant
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.isDescendantOfA
 import androidx.test.espresso.matcher.ViewMatchers.isEnabled
 import androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility
 import androidx.test.espresso.matcher.ViewMatchers.withId
@@ -28,6 +31,7 @@ import id.harness.hcbridge.auth.SqlMcpStore
 import id.harness.hcbridge.auth.Totp
 import id.harness.hcbridge.auth.TotpSecret
 import org.hamcrest.Matchers.containsString
+import org.hamcrest.Matchers.allOf
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -109,7 +113,7 @@ class McpAdminTest {
     private fun launchAndUnlock(): ActivityScenario<McpAdminActivity> {
         val scenario = ActivityScenario.launch(McpAdminActivity::class.java)
         // 首次进入是"设密码"，所以先在库里放好哈希（setUp），这里只需解锁
-        onView(withId(R.id.gatePassword)).perform(replaceText(pw))
+        onView(withId(R.id.gatePassword)).perform(replaceText(pw), closeSoftKeyboard())
         onView(withId(R.id.btnGateUnlock)).perform(click())
         waitUntilVisible(R.id.adminScroll)
         return scenario
@@ -154,13 +158,13 @@ class McpAdminTest {
             onView(withId(R.id.pendingBox)).check(matches(hasDescendant(withText(containsString("127.0.0.1")))))
             onView(withId(R.id.pendingBox)).check(matches(hasDescendant(withText(containsString("health.read")))))
 
-            onView(withText(ctx.getString(R.string.action_allow))).perform(click())
+            onView(withText(ctx.getString(R.string.action_allow))).perform(scrollTo(), click())
             assertEquals(McpStatus.APPROVED, store.pending("hcb_rq_1")!!.status)
 
             // 再来一条：刷新后拒绝
             store.putPending(pending("hcb_rq_2", "hcb_ci_1"))
-            onView(withId(R.id.btnPendingRefresh)).perform(click())
-            onView(withText(ctx.getString(R.string.action_deny))).perform(click())
+            onView(withId(R.id.btnPendingRefresh)).perform(scrollTo(), click())
+            onView(withText(ctx.getString(R.string.action_deny))).perform(scrollTo(), click())
             assertEquals(McpStatus.DENIED, store.pending("hcb_rq_2")!!.status)
         } finally {
             scenario.close()
@@ -174,7 +178,7 @@ class McpAdminTest {
         try {
             val pendingTag = ctx.getString(R.string.admin_client_title_pending, "x").replace("x", "").trim()
             onView(withId(R.id.clientBox)).check(matches(hasDescendant(withText(containsString(pendingTag)))))
-            onView(withText(ctx.getString(R.string.admin_btn_approve))).perform(click())
+            onView(withText(ctx.getString(R.string.admin_btn_approve))).perform(scrollTo(), click())
             assertEquals(McpStatus.CLIENT_ACTIVE, store.client("hcb_ci_2")!!.status)
         } finally {
             scenario.close()
@@ -186,8 +190,8 @@ class McpAdminTest {
         store.putClient(client("hcb_ci_3", "laptop"))
         val scenario = launchAndUnlock()
         try {
-            onView(withId(R.id.keyLabel)).perform(replaceText("termux"))
-            onView(withId(R.id.btnNewKey)).perform(click())
+            onView(withId(R.id.keyLabel)).perform(scrollTo(), replaceText("termux"), closeSoftKeyboard())
+            onView(withId(R.id.btnNewKey)).perform(scrollTo(), click())
             // 明文只在对话框里出现一次
             onView(withText(containsString("hcb_st_"))).check(matches(isDisplayed()))
             val key = store.keys().single()
@@ -292,9 +296,11 @@ class McpAdminTest {
         val scenario = launchAndUnlock()
         try {
             onView(withId(R.id.auditBox)).check(matches(hasDescendant(withText(containsString("marker_ok")))))
-            onView(withText("denied")).perform(click())       // result 过滤 chip
+            onView(withText("denied")).perform(scrollTo(), click())       // result 过滤 chip
             onView(withId(R.id.auditBox)).check(matches(hasDescendant(withText(containsString("marker_deny_two")))))
-            onView(withText(containsString("marker_ok"))).check(doesNotExist())
+            // Action filter chips remain visible even when matching audit rows are filtered out.
+            onView(allOf(withText(containsString("marker_ok")), isDescendantOfA(withId(R.id.auditBox))))
+                .check(doesNotExist())
         } finally {
             scenario.close()
         }

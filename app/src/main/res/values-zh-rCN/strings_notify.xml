@@ -9,7 +9,7 @@
     <string name="notify_fail_title">HC 心率同步连续失败 %1$d 次</string>
     <string name="notify_kick_no_record">无记录</string>
     <string name="notify_list_sep">、</string>
-    <string name="notify_no_account_body">先在 Termux 里执行 hc-bridge-bootstrap 导入小米账号凭据</string>
+    <string name="notify_no_account_body">小米登录态缺失或无法读取。点此扫码或通过网页登录小米账号，以恢复云端同步。</string>
     <string name="notify_no_account_title">HC Bridge 未配置账号</string>
     <string name="notify_note_hr_count">心率 %1$d/%2$d</string>
     <string name="notify_note_hr_failed">心率失败：%1$s</string>

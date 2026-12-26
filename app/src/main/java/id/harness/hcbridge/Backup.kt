@@ -22,12 +22,14 @@ import java.io.IOException
  *
  * 覆盖切换签名（卸载重装 release APK）后会丢的全部内容：
  * - `mcp.db` 全部表（MCP 客户端/令牌/静态 key/审计/设置）；
- * - `hc_bridge` SharedPreferences（小米账号凭据、远程地址/卡片顺序/角色等设置）；
+ * - `hc_bridge` SharedPreferences（远程地址/卡片顺序/角色等设置，不含小米账号凭据）；
  * - `Secure` 里的密文值解密后一并打包，导入时用新安装的 Keystore 重新加密
  *   （Android Keystore 的密钥不可导出，直接拷 secure_prefs.xml 解不开）；
  * - 应用内语言选择。
+ * 小米登录态不导出，旧备份中的小米凭据也不导入；恢复后必须重新登录。
  *
- * 导入顺序：先校验整份数据，再事务替换数据库 → 写 prefs → 写 Secure；任一步失败不替换数据库。
+ * 导入顺序：先校验整份数据，再事务替换数据库 → 写 prefs → 写 Secure。
+ * JSON/schema/数据库写入失败不会替换数据库；后续 prefs/Keystore I/O 不具备跨存储全局事务。
  * 不写入日志/不包含口令；错误消息也不带密文或口令。
  */
 object Backup {
@@ -50,15 +52,17 @@ object Backup {
     }
 
     /** 导出到 SAF Uri（ContentResolver 输出流）。password 由调用方清零；localeTag 在主线程取。 */
+    @Synchronized
     fun exportTo(ctx: Context, uri: Uri, password: CharArray, localeTag: String) {
         val payload = collect(ctx, localeTag).toString()
         val envelope = BackupCrypto.encrypt(payload, password)
-        val out = ctx.contentResolver.openOutputStream(uri)
+        val out = ctx.contentResolver.openOutputStream(uri, "wt")
             ?: throw IOException("cannot open output stream")
         out.use { it.write(envelope.toByteArray(Charsets.UTF_8)) }
     }
 
     /** 从 SAF Uri 导入；返回备份里记录的语言标签（`""`=跟随系统，`null`=旧备份没记录）。 */
+    @Synchronized
     fun importFrom(ctx: Context, uri: Uri, password: CharArray): String? {
         val input = ctx.contentResolver.openInputStream(uri) ?: throw IOException("cannot open input stream")
         val bytes = input.use { readLimited(it, MAX_FILE_BYTES) }
@@ -73,6 +77,7 @@ object Backup {
 
     // ---------------------------------------------------------------- collect
 
+    @Synchronized
     fun collect(ctx: Context, localeTag: String = AppCompatDelegate.getApplicationLocales().toLanguageTags()): JSONObject {
         val prefs = JSONObject()
         prefs.put("hc_bridge", JSONObject().put("entries", dumpPrefs(ctx)))
@@ -152,6 +157,7 @@ object Backup {
     // ---------------------------------------------------------------- restore
 
     /** 校验 payload → 替换数据库表 → 写 prefs → 写 Secure → 重排周期任务。返回语言标签。 */
+    @Synchronized
     fun restore(ctx: Context, payload: JSONObject): String? {
         if (payload.optString("format") != DATA_FORMAT) throw BackupFormatException("bad payload format")
         if (payload.optInt("version", -1) != DATA_VERSION) throw BackupFormatException("unsupported payload version")
@@ -200,20 +206,23 @@ object Backup {
             helper.close()
         }
 
-        // prefs（类型保真：int/long/float/bool/string）
-        val ed = Prefs.get(ctx).edit().clear()
-        for (e in entries) {
-            val k = e.key
-            if (AccountStore.isCredential(k)) continue
-            when (e.type) {
-                "s" -> ed.putString(k, e.value as String)
-                "i" -> ed.putInt(k, (e.value as Number).toInt())
-                "l" -> ed.putLong(k, (e.value as Number).toLong())
-                "f" -> ed.putFloat(k, (e.value as Number).toFloat())
-                "b" -> ed.putBoolean(k, e.value as Boolean)
+        // Share the credential lock with save/rotate: an in-flight sync cannot
+        // restore its old account between the rotation check and write.
+        synchronized(Prefs) {
+            val ed = Prefs.get(ctx).edit().clear()
+            for (e in entries) {
+                val k = e.key
+                if (AccountStore.isCredential(k)) continue
+                when (e.type) {
+                    "s" -> ed.putString(k, e.value as String)
+                    "i" -> ed.putInt(k, (e.value as Number).toInt())
+                    "l" -> ed.putLong(k, (e.value as Number).toLong())
+                    "f" -> ed.putFloat(k, (e.value as Number).toFloat())
+                    "b" -> ed.putBoolean(k, e.value as Boolean)
+                }
             }
+            if (!ed.commit()) throw IOException("prefs commit failed")
         }
-        if (!ed.commit()) throw IOException("prefs commit failed")
 
         // Secure：新安装的 Keystore 重新加密
         for ((k, v) in secrets) Secure.putString(ctx, k, v)

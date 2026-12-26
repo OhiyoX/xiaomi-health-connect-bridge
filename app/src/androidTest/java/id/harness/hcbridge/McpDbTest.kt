@@ -23,6 +23,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * `mcp.db` 的真库合约（在模拟器上跑）：schema 建得出来、CAS 真的只成功一次、级联与审计链成立。
@@ -153,6 +157,37 @@ class McpDbTest {
         assertNull(store.takeCode("code1", now))
         store.putCode(code("code2").copy(expiresAt = now - 1))
         assertNull(store.takeCode("code2", now))
+    }
+
+    @Test
+    fun concurrentCodeAndRefreshConsumptionHaveExactlyOneWinner() {
+        store.putCode(code("concurrent-code"))
+        store.putToken(token("concurrent-refresh", kind = McpStatus.KIND_REFRESH))
+        val pool = Executors.newFixedThreadPool(4)
+        try {
+            val codeStart = CountDownLatch(1)
+            val codes = (1..4).map {
+                pool.submit(Callable {
+                    codeStart.await()
+                    store.takeCode("concurrent-code", now) != null
+                })
+            }
+            codeStart.countDown()
+            assertEquals(1, codes.count { it.get(10, TimeUnit.SECONDS) })
+
+            val refreshStart = CountDownLatch(1)
+            val refreshes = (1..4).map {
+                pool.submit(Callable {
+                    refreshStart.await()
+                    store.consumeRefresh("concurrent-refresh", now) != null
+                })
+            }
+            refreshStart.countDown()
+            assertEquals(1, refreshes.count { it.get(10, TimeUnit.SECONDS) })
+        } finally {
+            pool.shutdownNow()
+            assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS))
+        }
     }
 
     @Test

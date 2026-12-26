@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.replaceText
+import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.Visibility
 import androidx.test.espresso.matcher.ViewMatchers.isEnabled
@@ -80,7 +81,7 @@ class McpWebAdminTest {
     // ------------------------------------------------------------ 小工具
 
     private fun unlock(scenario: ActivityScenario<McpWebAdminActivity>) {
-        onView(withId(R.id.gatePassword)).perform(replaceText(pw))
+        onView(withId(R.id.gatePassword)).perform(replaceText(pw), closeSoftKeyboard())
         onView(withId(R.id.btnGateUnlock)).perform(click())
         waitUntil { it.adminVisibleForTest() }
     }
@@ -99,7 +100,14 @@ class McpWebAdminTest {
         }
         var last = false
         scenarioActivity { last = cond(it) }
-        assertTrue("等待条件超时", last)
+        var diagnostic = ""
+        scenarioActivity { activity ->
+            diagnostic = "error=" + activity.findViewById<android.widget.TextView>(R.id.gateError).text +
+                ", passwordLength=" + activity.findViewById<android.widget.EditText>(R.id.gatePassword).text.length +
+                ", listener=" + activity.findViewById<android.view.View>(R.id.btnGateUnlock).hasOnClickListeners() +
+                ", enabled=" + activity.findViewById<android.view.View>(R.id.btnGateUnlock).isEnabled
+        }
+        assertTrue("等待条件超时: $diagnostic", last)
     }
 
     /** 最近一次 launch 的 Activity（每条用例只 launch 一次）。 */
@@ -223,7 +231,7 @@ class McpWebAdminTest {
         val scenario = launch()
         try {
             repeat(5) {
-                onView(withId(R.id.gatePassword)).perform(replaceText("wrong-password"))
+                onView(withId(R.id.gatePassword)).perform(replaceText("wrong-password"), closeSoftKeyboard())
                 onView(withId(R.id.btnGateUnlock)).perform(click())
                 waitEnabled(R.id.btnGateUnlock)
             }

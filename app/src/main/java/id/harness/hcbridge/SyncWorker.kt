@@ -39,7 +39,7 @@ import java.util.concurrent.TimeUnit
  * 与旧链路（Termux 脚本 → am start Activity）相比，少两跳：
  *   - 不依赖 Termux 进程存活
  *   - 不触发后台启动 Activity 限制
- * 账号凭据存在 app 私有 SharedPreferences，**每次同步把服务端轮换的 passToken 回写**，
+ * 账号凭据由 Android Keystore 加密后保存在 app 私有 SharedPreferences，**每次同步把服务端轮换的 passToken 回写**，
  * 所以只要同步在跑，token 就不会放坏。
  */
 class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
@@ -214,7 +214,8 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             writeStatusFile("no-account", 0, Prefs.lastTs(ctx))
             notify(
                 ctx.getString(R.string.notify_no_account_title),
-                ctx.getString(R.string.notify_no_account_body)
+                ctx.getString(R.string.notify_no_account_body),
+                LoginActivity::class.java
             )
             return Result.failure()
         }

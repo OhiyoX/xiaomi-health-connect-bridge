@@ -15,6 +15,28 @@
 
 ## 1. 分层与覆盖
 
+`AccountRecoveryTest` 为 Android 仪器测试，使用合成账号验证真实 Keystore 迁移/轮换、密钥丢失后的失败关闭与同步通知入口、重新保存登录态、旧明文/新密文备份排除，以及覆盖当前账号后的重新登录和 MCP 凭据保留。只在可丢弃的模拟器上运行（测试会清空该安装的偏好与小米测试密钥），不可直接在带真实数据的手机上执行。
+
+仪器测试显式依赖与现有产品运行类路径一致的 Guava Android 31.1，供 WorkManager 的 ListenableFuture 等待/状态查询使用；不添加到产品运行依赖。真实小米 QR/WebView 登录与物理设备锁屏同步仍需人工验证。
+
+### 公开贡献的自动检查
+
+`.github/workflows/ci.yml` 在 PR、main push 和手动触发时运行两组检查：JVM 单测/lint/debug 与 unsigned release 构建，以及 Android 15（API 35）可丢弃模拟器上的**全部**仪器测试。工作流不读取发布密钥，权限仅 `contents: read`；失败报告保留 14 天。签名 APK 仍由独立的 `release.yml` 从版本 tag 生成并校验签名。
+
+本机可信候选按受影响面验证后可以发布，不等待重复 CI；公开 PR 的 CI 用于没有本机验证证据的贡献。CI 配置加入不等于托管 runner 已运行成功，首次运行状态需看 Actions。API 35 模拟器覆盖不能冒充所有 Android 版本/厂商真机验证。
+
+### 备份、恢复与生命周期回归
+
+| 测试 | 验证范围 |
+| --- | --- |
+| `BackupFileTest` | 通过 ContentResolver 写出/读入真实加密文件；设置类型、数据库静态 key/策略/时间窗与三类 MCP secret 恢复；新旧小米凭据排除；错误口令、破损密文、错误格式/版本、超限文件失败不覆盖；数据库插入失败事务回滚 |
+| `BackupRecreationTest` | SAF 等待期间口令随 ViewModel 保留；替换、取消、最终销毁时清零；设置页重建后的导航/内容一致；真实导入 IO 被确定性阻塞时重建，禁重复操作并由当前页面接收完成和刷新设置 |
+| `McpDbTest` | 真实 SQLite 的授权码/刷新令牌单次消费及吊销级联；行数据必须在 Cursor 关闭前解析，不能用内存 store 代替该层 |
+
+备份操作和结果由 ViewModel 持有，IO 只用 applicationContext；旋转不丢待处理口令，也不会把完成事件交给旧 Activity。进程死亡不会把口令保存到 Bundle/磁盘，返回文件选择结果时须重新操作。数据库写入事务失败可回滚；prefs/Keystore 与 SQLite **不构成跨存储全局事务**，不可把前述失败用例扩大为所有 I/O 故障下全局原子性已验证。
+
+实际界面验收还需走系统 SAF：导出到 Downloads → 改设置 → 错口令导入不变 → 正确口令恢复；另在选择文件时旋转、取消与重复操作。自动化文件往返不代替系统选择器的界面验收。
+
 | 层 | 位置 | 跑在哪 | 覆盖什么 |
 | --- | --- | --- | --- |
 | L1 JVM 单测 | `app/src/test/java/id/harness/hcbridge/logic/`、`app/src/test/java/id/harness/hcbridge/auth/` | 本机（秒级） | `logic/` 下的纯计算（对比度、拖动几何、睡眠聚合、血氧分桶、手势归属）＋ `auth/` 下的协议核心（PKCE、授权码、刷新轮换、策略/时间窗、TOTP、Tunnel 命令与探活解析、请求拆包）——**都不碰 Android 网络/回环端口** |
