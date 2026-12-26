@@ -1,6 +1,7 @@
 package id.harness.hcbridge
 
 import android.content.Context
+import android.graphics.Rect
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -106,6 +107,13 @@ class ReorderGestureTest {
 
     @Test
     fun 竖向滑动仍然滚动页面() {
+        // Keep the previous page scrollable even on a tall CI viewport. A hidden
+        // page retains its measured scroll range and must never become the target.
+        scenario.onActivity { activity ->
+            activity.findViewById<ViewGroup>(R.id.cardsBox).addView(View(activity),
+                ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    activity.resources.displayMetrics.heightPixels * 3))
+        }
         // 数据页在无数据的模拟器上可能不够高（滚不动），所以这项断言放在设置页：
         // 要点是"竖向手势不能被长按检测吃掉"。
         onView(withId(R.id.nav_settings)).perform(click())
@@ -151,6 +159,7 @@ class ReorderGestureTest {
 
 /** 找页面上第一个能竖向滚动的容器（ScrollView / NestedScrollView 的公共判据）。 */
 private fun findScrollable(v: View): View? {
+    if (!v.isShown) return null
     if (v.canScrollVertically(1) || v.canScrollVertically(-1)) return v
     if (v is ViewGroup) {
         for (i in 0 until v.childCount) findScrollable(v.getChildAt(i))?.let { return it }
@@ -277,17 +286,18 @@ private class ScrollPageAction(private val dy: Float) : ViewAction {
 
     override fun perform(uiController: UiController, view: View) {
         val scroller = findScrollable(view) ?: throw AssertionError("当前页面没有可滚动的容器")
-        val loc = IntArray(2)
-        scroller.getLocationOnScreen(loc)
-        val x = loc[0] + scroller.width / 2f
-        val y0 = loc[1] + scroller.height * 0.7f
+        val visible = Rect()
+        check(scroller.getGlobalVisibleRect(visible)) { "Scroll target must be visible" }
+        val x = visible.exactCenterX()
+        val y0 = visible.top + visible.height() * 0.75f
+        val distance = dy.coerceIn(-visible.height() * 0.6f, visible.height() * 0.2f)
         val downTime = SystemClock.uptimeMillis()
         inject(uiController, MotionEvent.ACTION_DOWN, downTime, x, y0)
         for (i in 1..10) {
-            inject(uiController, MotionEvent.ACTION_MOVE, downTime, x, y0 + dy * i / 10f)
+            inject(uiController, MotionEvent.ACTION_MOVE, downTime, x, y0 + distance * i / 10f)
             uiController.loopMainThreadForAtLeast(32)
         }
-        inject(uiController, MotionEvent.ACTION_UP, downTime, x, y0 + dy)
+        inject(uiController, MotionEvent.ACTION_UP, downTime, x, y0 + distance)
         uiController.loopMainThreadForAtLeast(400)
     }
 
