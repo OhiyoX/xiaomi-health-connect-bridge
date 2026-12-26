@@ -93,7 +93,13 @@ class WebLoginActivity : Activity() {
     }
 
     private fun save(userId: String, passToken: String) {
-        Prefs.saveCreds(this, userId, passToken)
+        try {
+            Prefs.saveCreds(this, userId, passToken)
+        } catch (_: Exception) {
+            CookieManager.getInstance().removeAllCookies(null)
+            status.text = getString(R.string.screen_login_failed, "Android Keystore")
+            return
+        }
         Prefs.setFails(this, 0)
         SyncWorker.schedule(this)
         SyncWorker.runNow(this)

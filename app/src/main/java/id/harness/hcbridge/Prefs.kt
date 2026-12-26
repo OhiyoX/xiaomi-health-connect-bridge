@@ -6,32 +6,29 @@ import android.content.SharedPreferences
 /** app 侧持久状态：小米账号凭据（会轮换）、最近同步时间、连续失败次数。 */
 object Prefs {
     private const val FILE = "hc_bridge"
-    private const val K_USER = "userId"
-    private const val K_PASS = "passToken"
     private const val K_LAST_TS = "lastTs"
     private const val K_FAILS = "fails"
     private const val K_LAST_STATUS = "lastStatus"
 
     fun get(c: Context): SharedPreferences = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    fun hasCreds(c: Context): Boolean {
-        val p = get(c)
-        return !p.getString(K_USER, null).isNullOrEmpty() && !p.getString(K_PASS, null).isNullOrEmpty()
+    fun hasCreds(c: Context) = creds(c) != null
+
+    @Synchronized
+    fun creds(c: Context): Pair<String, String>? = try {
+        AccountStore(get(c)).read()
+    } catch (_: Exception) {
+        // Reuse the existing sign-in prompt. Never fall back to plaintext.
+        null
     }
 
-    fun creds(c: Context): Pair<String, String>? {
-        val p = get(c)
-        val u = p.getString(K_USER, null) ?: return null
-        val t = p.getString(K_PASS, null) ?: return null
-        return if (u.isEmpty() || t.isEmpty()) null else u to t
-    }
-
+    @Synchronized
     fun saveCreds(c: Context, userId: String, passToken: String) =
-        get(c).edit().putString(K_USER, userId).putString(K_PASS, passToken).apply()
+        AccountStore(get(c)).save(userId to passToken)
 
-    /** 只更新轮换后的 passToken */
-    fun savePassToken(c: Context, passToken: String) =
-        get(c).edit().putString(K_PASS, passToken).apply()
+    @Synchronized
+    fun savePassToken(c: Context, previous: Pair<String, String>, passToken: String) =
+        AccountStore(get(c)).rotate(previous, passToken)
 
     fun lastTs(c: Context): Long = get(c).getLong(K_LAST_TS, 0L)
 
