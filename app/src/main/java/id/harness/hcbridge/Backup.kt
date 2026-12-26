@@ -94,6 +94,7 @@ object Backup {
     private fun dumpPrefs(ctx: Context): JSONArray {
         val arr = JSONArray()
         for ((k, v) in Prefs.get(ctx).all.toSortedMap()) {
+            if (AccountStore.isCredential(k)) continue // Sign in again after restore.
             val e = JSONObject().put("key", k)
             when (v) {
                 is String -> e.put("type", "s").put("value", v)
@@ -203,6 +204,7 @@ object Backup {
         val ed = Prefs.get(ctx).edit().clear()
         for (e in entries) {
             val k = e.key
+            if (AccountStore.isCredential(k)) continue
             when (e.type) {
                 "s" -> ed.putString(k, e.value as String)
                 "i" -> ed.putInt(k, (e.value as Number).toInt())
