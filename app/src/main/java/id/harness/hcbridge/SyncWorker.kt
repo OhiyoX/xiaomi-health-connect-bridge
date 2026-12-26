@@ -351,7 +351,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             // 1) 登录（拿轮换后的 passToken / ssecurity / cookie）
             val session = CloudApi.login(creds.first, creds.second)
             if (session.passToken != creds.second) {
-                Prefs.savePassToken(ctx, session.passToken)
+                Prefs.savePassToken(ctx, creds, session.passToken)
                 Log.i(TAG, "passToken 已轮换并回写")
             }
 
