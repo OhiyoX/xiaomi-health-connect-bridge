@@ -620,7 +620,8 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                     // 带上分期：没分期的睡眠 Google Health 会判“数据不足”（只写起止的话）
                     SleepMerge.Session(
                         bed, wake, title = "小米睡眠",
-                        stages = SleepStages.fromXiaomiItems(v.optJSONArray("items"), bed, wake)
+                        stages = SleepStages.fromXiaomiItems(v.optJSONArray("items"), bed, wake),
+                        phoneTrackingHint = SleepStages.isPhoneTrackingOnly(v.optJSONArray("items"), bed, wake)
                     )
                 } else null
             }
@@ -999,7 +1000,8 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             if (bed > 0 && wake > bed) {
                 SleepMerge.Session(
                     bed, wake, title = "小米睡眠",
-                    stages = SleepStages.fromXiaomiItems(v.optJSONArray("items"), bed, wake)
+                    stages = SleepStages.fromXiaomiItems(v.optJSONArray("items"), bed, wake),
+                        phoneTrackingHint = SleepStages.isPhoneTrackingOnly(v.optJSONArray("items"), bed, wake)
                 )
             } else null
         }.filter { SleepMerge.wakeDate(it.end, zone) in wanted }

@@ -194,8 +194,12 @@ data class Snapshot(
                         if (!needExtras) null else runCatching {
                             val q = HcQuery.sleepStages(client, iso(nowMs - 3 * 86400_000L), iso(nowMs))
                             val arr = q.optJSONArray("sessions") ?: return@runCatching null
-                            val last = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.lastOrNull()
+                            val nights = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+                                .filter { it.optLong("minutes") >= 120 }
+                            val latestWake = nights.maxOfOrNull { it.optString("end").take(10) }
                                 ?: return@runCatching null
+                            val last = nights.filter { it.optString("end").take(10) == latestWake }
+                                .maxByOrNull { it.optLong("minutes") } ?: return@runCatching null
                             val byStage = HashMap<Int, Long>()
                             val keys = last.keys()
                             while (keys.hasNext()) {
@@ -286,11 +290,8 @@ data class Snapshot(
                     if (sleepList != null) {
                         // 同一天可能有多段（夜间 + 午睡）：按区间重叠去重（同源多写会交叉），再交给图表按天分列。
                         // 规则、纵轴映射与 tooltip 文案都在 logic/SleepMath（JVM 单测覆盖）。
-                        var best = 0.0
                         val raw = ArrayList<SleepMath.Seg>(sleepList.size)
                         for (o in sleepList) {
-                            val m = o.optDouble("minutes")
-                            best = maxOf(best, m)
                             val st = minuteOfDay(o.optString("start"))
                             var en = minuteOfDay(o.optString("end"))
                             if (en <= st) en += 1440
@@ -300,7 +301,7 @@ data class Snapshot(
                         s = s.copy(
                             sleepSessions = sleepList.reversed(),
                             sleepWeek = SleepMath.recent(rows),
-                            sleepMin = best,
+                            sleepMin = SleepMath.latestNightMinutes(rows),
                         )
                     }
                     s

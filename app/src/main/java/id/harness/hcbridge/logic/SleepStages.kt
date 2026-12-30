@@ -46,6 +46,28 @@ object SleepStages {
     }
 
     /**
+     * Xiaomi's published sleep-state table calls raw state 6 phone sleep tracking.
+     * This is a source hint, not a Health Connect stage (HC 6 means REM).
+     * Do not infer phone origin merely from a missing, unknown, or all-light stage.
+     * Require valid nonoverlapping phone-only segments covering most of the interval;
+     * the private endpoint still needs source confirmation on a device.
+     */
+    fun isPhoneTrackingOnly(items: JSONArray?, sessionStart: Long, sessionEnd: Long): Boolean {
+        if (items == null || items.length() == 0 || sessionEnd <= sessionStart) return false
+        val intervals = ArrayList<Pair<Long, Long>>()
+        for (i in 0 until items.length()) {
+            val o = items.optJSONObject(i) ?: return false
+            val start = maxOf(o.optLong("start_time", 0), sessionStart)
+            val end = minOf(o.optLong("end_time", 0), sessionEnd)
+            if (start <= 0 || end <= start || o.optInt("state", -1) != 6) return false
+            intervals.add(start to end)
+        }
+        val sorted = intervals.sortedBy { it.first }
+        if (sorted.zipWithNext().any { (a, b) -> a.second > b.first }) return false
+        return sorted.sumOf { it.second - it.first }.toDouble() / (sessionEnd - sessionStart) >= 0.8
+    }
+
+    /**
      * 从小米 payload 的 `items` 解析分期。
      *
      * - 按会话边界 [sessionStart]..[sessionEnd] 裁剪（云端偶尔把离床前后也塞进来）；

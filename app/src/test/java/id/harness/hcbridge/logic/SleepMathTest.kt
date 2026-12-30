@@ -116,4 +116,12 @@ class SleepMathTest {
         assertEquals("58m", SleepMath.hhmm(58.0))
         assertEquals("0m", SleepMath.hhmm(-5.0))
     }
+
+    @Test fun latestNightCardUsesLatestNightRatherThanWeeklyMaximum() {
+        val old = seg("02-09", 22, 0, 8, 0, wrap = true)
+        val latest = seg("02-10", 23, 50, 7, 50, wrap = true)
+        val nap = seg("02-11", 13, 0, 13, 40)
+        val rows = SleepMath.dedupe(listOf(old, latest, nap))
+        assertEquals(480.0, SleepMath.latestNightMinutes(rows), 0.001)
+    }
 }

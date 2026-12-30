@@ -95,4 +95,22 @@ class SleepStagesTest {
         assertEquals("rem", SleepStages.name(SleepStages.HC_REM))
         assertEquals("unknown", SleepStages.name(42))
     }
+
+    @Test fun phoneTrackingHintRequiresRawStateSixAndCoverage() {
+        val b = 1_800_000_000L
+        val e = b + 480 * 60
+        val whole = org.json.JSONArray().put(org.json.JSONObject()
+            .put("start_time", b).put("end_time", e).put("state", 6))
+        org.junit.Assert.assertTrue(SleepStages.isPhoneTrackingOnly(whole, b, e))
+        org.junit.Assert.assertEquals(SleepStages.HC_UNKNOWN, SleepStages.mapXiaomiState(6))
+        val light = org.json.JSONArray().put(org.json.JSONObject()
+            .put("start_time", b).put("end_time", e).put("state", 3))
+        org.junit.Assert.assertFalse(SleepStages.isPhoneTrackingOnly(light, b, e))
+        val fragment = org.json.JSONArray().put(org.json.JSONObject()
+            .put("start_time", b).put("end_time", b + 60).put("state", 6))
+        org.junit.Assert.assertFalse(SleepStages.isPhoneTrackingOnly(fragment, b, e))
+        org.junit.Assert.assertFalse(SleepStages.isPhoneTrackingOnly(null, b, e))
+        whole.put(org.json.JSONObject().put("start_time", b).put("end_time", e).put("state", 2))
+        org.junit.Assert.assertFalse(SleepStages.isPhoneTrackingOnly(whole, b, e))
+    }
 }

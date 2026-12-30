@@ -81,6 +81,13 @@ object SleepMath {
         return out
     }
 
+    /** Latest main sleep from already canonicalised, date-ordered rows. Naps remain in history. */
+    fun latestNightMinutes(rows: List<Seg>): Double {
+        val nights = rows.filter { duration(it) >= 120.0 }
+        val lastLabel = nights.lastOrNull()?.label ?: return 0.0
+        return nights.filter { it.label == lastLabel }.maxOf { duration(it) }
+    }
+
     /** 只保留最近的 [days] 天（按出现顺序取末尾，与上游查询顺序一致）。 */
     fun recent(segs: List<Seg>, days: Int = DEFAULT_DAYS): List<Seg> {
         val keep = segs.map { it.label }.distinct().takeLast(days).toSet()

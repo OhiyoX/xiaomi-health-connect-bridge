@@ -102,7 +102,7 @@ object HcWriter {
         val incoming = sessions
         val existing = runCatching {
             readSleep(client, incoming.minOf { it.start } - 86400, incoming.maxOf { it.end } + 86400)
-        }.getOrNull() ?: return SleepResult(insertSleepRecords(client, incoming, zone), 0)
+        }.getOrNull() ?: return SleepResult(insertSleepRecords(client, SleepMerge.dedupeOverlaps(incoming), zone), 0)
         val plan = SleepMerge.plan(existing, incoming, ownPackage)
         val deleted = deleteSleep(client, plan.deleteRecordIds)
         val inserted = insertSleepRecords(client, plan.insert, zone)
@@ -286,19 +286,7 @@ object HcWriter {
         to: Long
     ): List<SleepMerge.Session> = HcQuery
         .readAll<SleepSessionRecord>(client, Instant.ofEpochSecond(from), Instant.ofEpochSecond(to), cap = 20000)
-        .map {
-            SleepMerge.Session(
-                start = it.startTime.epochSecond,
-                end = it.endTime.epochSecond,
-                origin = it.metadata.dataOrigin.packageName,
-                recordId = it.metadata.id,
-                clientRecordId = it.metadata.clientRecordId,
-                title = it.title ?: "",
-                // 只记“有没有分期”：判定“要不要补分期重写”用
-                stages = if (it.stages.isEmpty()) emptyList()
-                else listOf(SleepStages.Stage(0, 0, SleepStages.HC_UNKNOWN))
-            )
-        }
+        .map(HcQuery::toSleepSession)
 
     /**
      * 活动卡路里（云 `calories` 序列 = 活动消耗，小时桶）—— **只给“HC 当天为 0”的日子补**。
