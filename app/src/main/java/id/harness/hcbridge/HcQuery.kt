@@ -24,6 +24,7 @@ import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import id.harness.hcbridge.logic.SleepMerge
+import id.harness.hcbridge.logic.SleepStages
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -136,11 +137,21 @@ object HcQuery {
     /**
      * 睡眠会话。
      *
-     * [dedupe] 默认 true：**同一段被两个来源写了两遍**的（互相重叠 > 较短那段 50%）只留最长的那条。
+     * [dedupe] 默认 true：**同一段被两个来源写了两遍**的（互相重叠 > 较短那段 50%）优先保留可信的睡眠分期。
      * 我们自己的重复已经写不进去了（`logic/SleepMerge`），但**小米/Google Fit 自己也会一晚写多条**
      * （实测 10-19 三条、10-20 两条）—— 那些不是我们能删的，只能在读的时候收敛。
      * 收敛条数会以 `duplicates` 报出来，不默默藏起来；想看原始数据传 `dedupe=false`。
      */
+    internal fun toSleepSession(r: SleepSessionRecord): SleepMerge.Session =
+        SleepMerge.Session(
+            r.startTime.epochSecond, r.endTime.epochSecond,
+            origin = r.metadata.dataOrigin.packageName,
+            recordId = r.metadata.id,
+            clientRecordId = r.metadata.clientRecordId,
+            title = r.title ?: "",
+            stages = r.stages.map { SleepStages.Stage(it.startTime.epochSecond, it.endTime.epochSecond, it.stage) }
+        )
+
     suspend fun sleep(
         client: HealthConnectClient,
         start: String?,
@@ -150,14 +161,7 @@ object HcQuery {
     ): JSONObject {
         val (from, to) = range(start, end, 7)
         val recs = readAll<SleepSessionRecord>(client, from, to)
-        val sessions = recs.map {
-            SleepMerge.Session(
-                it.startTime.epochSecond, it.endTime.epochSecond,
-                origin = it.metadata.dataOrigin.packageName,
-                recordId = it.metadata.id,
-                title = it.title ?: ""
-            )
-        }
+        val sessions = recs.map(::toSleepSession)
         val kept = if (dedupe) SleepMerge.dedupeOverlaps(sessions) else sessions
         val arr = JSONArray()
         for (s in kept.sortedBy { it.start }) {
@@ -410,10 +414,9 @@ object HcQuery {
     suspend fun sleepStages(client: HealthConnectClient, start: String?, end: String?): JSONObject {
         val (from, to) = range(start, end, 7)
         val recs = readAll<SleepSessionRecord>(client, from.minus(1, ChronoUnit.DAYS), to, cap = 2000)
-        // 去重（保留区间最长的那条：通常是小米的原始记录）
-        val bounds = recs.map { it.startTime.epochSecond to it.endTime.epochSecond }
-        val kept = SleepMerge.dedupeOverlaps(bounds.map { SleepMerge.Session(it.first, it.second) })
-        val keptSet = kept.map { it.start to it.end }.toSet()
+        // 去重（复用带分期质量的合并规则）
+        val kept = SleepMerge.dedupeOverlaps(recs.map(::toSleepSession))
+        val keptSet = kept.toSet()
 
         // Android Health Connect 的 SleepSessionRecord stage 常量（API 34+）：
         //   0=UNKNOWN 1=AWAKE 2=SLEEPING 3=OUT_OF_BED 4=LIGHT 5=DEEP 6=REM
@@ -424,7 +427,7 @@ object HcQuery {
         for (r in recs) {
             val b = r.startTime.epochSecond
             val e = r.endTime.epochSecond
-            if ((b to e) !in keptSet) continue
+            if (toSleepSession(r) !in keptSet) continue
             val acc = LinkedHashMap<String, Long>()
             for (st in r.stages) {
                 val mins = (st.endTime.epochSecond - st.startTime.epochSecond) / 60
@@ -554,18 +557,11 @@ object HcQuery {
         //   旧写法读 s..e+1day 且直接求和 ⇒ 一晚被算两次（10-19 实测报 650 分钟，实际 291）；
         //   小米自己一晚写多条时还会再翻一倍。现在：归到**起床那天**（与 NAS MCP 口径一致）。
         val stepsAvg = dailyStepsAvg(client, s, e)[d]
-        val sTs = s.epochSecond
-        val eTs = e.epochSecond
         // 读窗口往前放 1 天：HC 的 TimeRangeFilter 不会把「前一天 23:51 开始、今天 07:31 结束」的
         // 会话算进 [今天 00:00, 明天 00:00)——2026-10-21 实测 09-15 明明有 460 分钟却报 0。
         val sleepRecs = readAll<SleepSessionRecord>(client, s.minus(1, ChronoUnit.DAYS), e)
         val sleepMin = SleepMerge.dedupeOverlaps(
-            sleepRecs.map {
-                SleepMerge.Session(
-                    maxOf(it.startTime.epochSecond, sTs),
-                    minOf(it.endTime.epochSecond, eTs)
-                )
-            }.filter { it.end > it.start }
+            sleepRecs.map(::toSleepSession).filter { it.end > it.start && SleepMerge.wakeDate(it.end, zone) == d }
         ).sumOf { it.duration / 60.0 }
         return JSONObject()
             .put("date", DS.format(d))
@@ -620,10 +616,8 @@ object HcQuery {
                     .getOrNull()?.lastOrNull()?.let { r1(it.percentage.value) }
                 "sleep_minutes" -> {
                     val sess = readAll<SleepSessionRecord>(client, s.minus(1, ChronoUnit.DAYS), e)
-                        .map { SleepMerge.Session(
-                            maxOf(it.startTime.epochSecond, s.epochSecond),
-                            minOf(it.endTime.epochSecond, e.epochSecond)) }
-                        .filter { it.end > it.start }
+                        .map(::toSleepSession)
+                        .filter { it.end > it.start && SleepMerge.wakeDate(it.end, zone) == d }
                     r1(SleepMerge.dedupeOverlaps(sess).sumOf { it.duration / 60.0 })
                 }
                 "spo2" -> readAll<OxygenSaturationRecord>(client, s, e).lastOrNull()?.let { r1(it.percentage.value) }

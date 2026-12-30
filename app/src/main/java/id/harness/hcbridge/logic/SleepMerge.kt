@@ -15,7 +15,7 @@ import java.time.ZoneId
  * `clientRecordId` 是按 bedtime 秒算的，秒一动就是新 id ⇒ 同一晚堆出三条。
  *
  * 规则（`own` = 本应用 `id.harness.hcbridge`）：
- *  1. 入参先合并：同一批里重叠超过 [DUP_RATIO] 的段视为同一段写了两遍，留更长的那段。
+ *  1. 入参先合并：同一批里重叠超过 [DUP_RATIO] 的段视为同一段写了两遍，优先保留有可信分期且区间相近的一段。
  *  2. 别的来源（非 own）已有与它重叠超过 [DUP_RATIO] 的记录 → **不写**（小米写过了），
  *     并顺手删掉我们过去写下的同区间记录（历史脏数据）。
  *  3. own 自己的记录：起止与之一致（差 ≤ [SAME_EDGE_TOLERANCE_S]）→ 不重复写；
@@ -50,6 +50,7 @@ object SleepMerge {
         val title: String = "",
         /** 要写进去的分期（来自小米云端 `items`）；空 = 只写起止。 */
         val stages: List<SleepStages.Stage> = emptyList(),
+        val phoneTrackingHint: Boolean = false,
     ) {
         val duration: Long get() = end - start
 
@@ -83,15 +84,56 @@ object SleepMerge {
     }
 
     /**
-     * 只收敛重叠的同段（两两重叠 > [dupRatio] 只留最长那条）。
+     * Rich, internally valid stage metadata is stronger evidence than a coarse time window.
+     * Do not require a particular stage to occur, but do not assume a single coarse stage
+     * (including all-light) is equivalent to a detailed multi-stage trace.
+     */
+    fun stageQuality(s: Session): Int {
+        val valid = s.stages.filter { it.start >= s.start && it.end <= s.end && it.end > it.start }
+            .sortedBy { it.start }
+        if (valid.isEmpty() || valid.zipWithNext().any { (a, b) -> a.end > b.start }) return 0
+        val scored = valid.filter { it.type in setOf(SleepStages.HC_LIGHT, SleepStages.HC_DEEP, SleepStages.HC_REM, SleepStages.HC_AWAKE, SleepStages.HC_OUT_OF_BED) }
+        val coverage = scored.sumOf { it.end - it.start }.toDouble() / s.duration.coerceAtLeast(1)
+        val kinds = scored.map { it.type }.distinct()
+        val sleepKinds = kinds.count { it in setOf(SleepStages.HC_LIGHT, SleepStages.HC_DEEP, SleepStages.HC_REM) }
+        return when {
+            coverage >= 0.7 && sleepKinds >= 2 -> 2
+            scored.isNotEmpty() -> 1
+            else -> 0
+        }
+    }
+
+    // A short fragment must not displace an otherwise complete overnight record.
+    private fun comparable(a: Session, b: Session): Boolean =
+        minOf(a.duration, b.duration).toDouble() / maxOf(a.duration, b.duration).coerceAtLeast(1) >= 0.7
+
+    private fun preferDetailed(candidate: Session, current: Session) =
+        comparable(candidate, current) &&
+            (stageQuality(candidate) > stageQuality(current) ||
+             (current.phoneTrackingHint && !candidate.phoneTrackingHint && stageQuality(candidate) > 0))
+
+    /** Main sleep anchored by local wake date; short non-overlapping naps are not the headline. */
+    fun latestMainSleep(sessions: List<Session>, zone: ZoneId): Session? {
+        val nights = dedupeOverlaps(sessions).filter { it.duration >= 120 * 60 }
+        val latest = nights.maxOfOrNull { wakeDate(it.end, zone) } ?: return null
+        return nights.filter { wakeDate(it.end, zone) == latest }.maxByOrNull { it.duration }
+    }
+
+    /**
+     * 只收敛重叠的同段（两两重叠 > [dupRatio] 优先保留可信分期，缺少分期时才比较时长）。
      *
      * 用于**读**：小米/Google Fit 自己也有“一晚多条”（实测 10-19 三条、10-20 两条），
      * 那些不是我们的记录、HC 不允许我们删，只能查询时收敛。会保序（按 start 升序返回）。
      */
     fun dedupeOverlaps(sessions: List<Session>, dupRatio: Double = DUP_RATIO): List<Session> {
         val kept = ArrayList<Session>(sessions.size)
-        for (s in sessions.sortedByDescending { it.duration }) {
-            if (kept.none { overlapRatio(it, s) > dupRatio }) kept.add(s)
+        for (s in sessions.filter { it.end > it.start }.sortedByDescending { it.duration }) {
+            val duplicates = kept.filter { overlapRatio(it, s) > dupRatio }
+            if (duplicates.isEmpty()) kept.add(s)
+            else if (duplicates.all { preferDetailed(s, it) }) {
+                kept.removeAll(duplicates.toSet())
+                kept.add(s)
+            }
         }
         return kept.sortedBy { it.start }
     }
@@ -132,12 +174,8 @@ object SleepMerge {
         dupRatio: Double = DUP_RATIO,
         toleranceS: Long = SAME_EDGE_TOLERANCE_S,
     ): Plan {
-        // 1) 同一批去重：长段优先，短的重叠段丢掉
-        val wanted = ArrayList<Session>(incoming.size)
-        for (s in incoming.sortedByDescending { it.duration }) {
-            if (wanted.none { overlapRatio(it, s) > dupRatio }) wanted.add(s)
-        }
-        wanted.sortBy { it.start }
+        // 1) 同一批去重：有可信分期且区间相近的记录优先
+        val wanted = dedupeOverlaps(incoming, dupRatio)
 
         val mine = existing.filter { it.origin == ownOrigin }
         val foreign = existing.filter { it.origin != ownOrigin }
@@ -152,7 +190,7 @@ object SleepMerge {
         //    但只有“外来记录真的盖住了这一段”才删（见 FOREIGN_EVICT_RATIO）。
         for (m in mine) {
             if (!m.deletable) continue
-            val covering = foreign.filter { overlapRatio(it, m) > dupRatio }
+            val covering = foreign.filter { overlapRatio(it, m) > dupRatio && !preferDetailed(m, it) }
             if (covering.isNotEmpty() && coverage(m, covering) >= FOREIGN_EVICT_RATIO) {
                 delete.add(m.recordId)
             }
@@ -166,18 +204,22 @@ object SleepMerge {
             if (foreignHere.isNotEmpty() && coverage(s, foreignHere) >= FOREIGN_EVICT_RATIO) {
                 // 别的来源已经完整写过这一段：不写，并把我们过去的同段删掉
                 skipped++
-                mineAlive.filter { overlapRatio(it, s) > dupRatio && it.deletable }
+                mineAlive.filter { m -> overlapRatio(m, s) > dupRatio && m.deletable && foreignHere.none { preferDetailed(m, it) } }
                     .forEach { delete.add(it.recordId) }
                 continue
             }
 
             val overlapping = mineAlive.filter { overlapRatio(it, s) > dupRatio }
+            if (overlapping.any { preferDetailed(it, s) }) {
+                unchanged++
+                continue
+            }
             val same = overlapping.firstOrNull {
                 abs(it.start - s.start) <= toleranceS && abs(it.end - s.end) <= toleranceS
             }
             if (same != null) {
                 // 同一段、但库里那份**没有分期**（Google Health 会判“睡眠数据不足”）→ 删旧写新把分期补上
-                if (s.stages.isNotEmpty() && same.stages.isEmpty() && same.deletable) {
+                if ((preferDetailed(s, same) || (s.stages.isNotEmpty() && same.stages.isEmpty())) && same.deletable) {
                     delete.add(same.recordId)
                     insert.add(s)
                     rewrites++

@@ -206,7 +206,7 @@
     <string name="detail_stats_body_change">Range change %1$+.1f kg</string>
     <string name="detail_stats_body_days">Days recorded: %1$d</string>
     <string name="detail_detail_body_fat">  body fat %1$.1f%%</string>
-    <string name="detail_sub_sleep">Longest sleep last night</string>
+    <string name="detail_sub_sleep">Latest main sleep interval (includes awake time)</string>
     <string name="detail_caption_sleep">%1$d nights · %2$d segments (18:00→12:00)</string>
     <string name="detail_stats_sleep_nights">%1$d nights</string>
     <string name="detail_stats_sleep_longest">Longest %1$s</string>

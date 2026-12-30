@@ -389,4 +389,79 @@ class SleepMergeTest {
         assertTrue(plan.insert.isEmpty())
         assertEquals(0, plan.rewriteStages)
     }
+
+    private fun richNight(): Session {
+        val b = at(2026, 2, 10, 23, 50)
+        val e = at(2026, 2, 11, 7, 50)
+        return Session(b, e, stages = listOf(
+            SleepStages.Stage(b, b + 120 * 60, SleepStages.HC_DEEP),
+            SleepStages.Stage(b + 120 * 60, b + 360 * 60, SleepStages.HC_LIGHT),
+            SleepStages.Stage(b + 360 * 60, e, SleepStages.HC_REM)
+        ))
+    }
+
+    @Test fun detailedNightWinsOverLongerCoarseWindow() {
+        val detailed = richNight()
+        val coarse = Session(detailed.start - 3600, detailed.end + 600)
+        val nap = Session(at(2026, 2, 11, 13, 0), at(2026, 2, 11, 13, 40))
+        assertEquals(listOf(detailed, nap), SleepMerge.dedupeOverlaps(listOf(coarse, nap, detailed)))
+        assertEquals(listOf(detailed, nap), SleepMerge.plan(emptyList(), listOf(coarse, nap, detailed), own).insert)
+    }
+
+    @Test fun allLightDoesNotBeatRichMultiStage() {
+        val detailed = richNight()
+        val b = detailed.start - 3600
+        val e = detailed.end + 600
+        val coarse = Session(b, e, stages = listOf(SleepStages.Stage(b, e, SleepStages.HC_LIGHT)))
+        assertEquals(listOf(detailed), SleepMerge.dedupeOverlaps(listOf(coarse, detailed)))
+    }
+
+    @Test fun staleCoarseRevisionCannotDowngradeExistingRichOwnRecord() {
+        val detailed = richNight().copy(origin = own, recordId = "own-detailed")
+        val coarse = Session(detailed.start - 3600, detailed.end + 600)
+        val p = SleepMerge.plan(listOf(detailed), listOf(coarse), own)
+        assertTrue(p.insert.isEmpty())
+        assertTrue(p.deleteRecordIds.isEmpty())
+    }
+
+    @Test fun repairAndRetryOnlyReplacesOwnCoarse() {
+        val detailed = richNight()
+        val coarse = Session(detailed.start - 3600, detailed.end + 600, origin = own, recordId = "own-coarse")
+        val p = SleepMerge.plan(listOf(coarse), listOf(coarse.copy(origin="", recordId=""), detailed), own)
+        assertEquals(listOf("own-coarse"), p.deleteRecordIds)
+        assertEquals(listOf(detailed), p.insert)
+        val retry = SleepMerge.plan(listOf(detailed.copy(origin=own, recordId="own-good")), listOf(detailed), own)
+        assertTrue(retry.insert.isEmpty())
+        assertTrue(retry.deleteRecordIds.isEmpty())
+    }
+
+    @Test fun fragmentCannotReplaceCompleteCoarseNight() {
+        val rich = richNight()
+        val coarse = Session(rich.start, rich.end)
+        val fragment = Session(rich.start, rich.start + 60 * 60, stages = listOf(
+            SleepStages.Stage(rich.start, rich.start + 1800, SleepStages.HC_LIGHT),
+            SleepStages.Stage(rich.start + 1800, rich.start + 3600, SleepStages.HC_DEEP)
+        ))
+        assertEquals(listOf(coarse), SleepMerge.dedupeOverlaps(listOf(fragment, coarse)))
+    }
+
+    @Test fun foreignRecordNeverDeleted() {
+        val detailed = richNight()
+        val foreign = Session(detailed.start - 3600, detailed.end + 600, origin = mi, recordId = "foreign-coarse")
+        assertTrue(SleepMerge.plan(listOf(foreign), listOf(detailed), own).deleteRecordIds.isEmpty())
+    }
+
+    @Test fun latestNightDoesNotSelectOlderLongerNightOrNap() {
+        val recent = richNight()
+        val old = Session(at(2026, 2, 9, 22, 0), at(2026, 2, 10, 8, 0))
+        val nap = Session(at(2026, 2, 11, 13, 0), at(2026, 2, 11, 13, 40))
+        assertEquals(recent, SleepMerge.latestMainSleep(listOf(old, recent, nap), ZoneId.of("Asia/Shanghai")))
+    }
+
+    @Test fun phoneHintIsConservativeAndDoesNotDiscardStandalonePhoneData() {
+        val rich = richNight()
+        val phone = Session(rich.start - 3000, rich.end + 300, phoneTrackingHint = true)
+        assertEquals(listOf(rich), SleepMerge.dedupeOverlaps(listOf(phone, rich)))
+        assertEquals(listOf(phone), SleepMerge.dedupeOverlaps(listOf(phone)))
+    }
 }
